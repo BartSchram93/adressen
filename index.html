@@ -43,8 +43,13 @@
   <form id="editForm" method="dialog">
     <h2 id="editTitle">Adres</h2>
     <label>Naam(en)<input name="naam" required placeholder="Jan & Erika"></label>
-    <label>Adres<textarea name="adres" required rows="2" placeholder="Straat 1, 2000 Antwerpen"></textarea></label>
-    <label>Notitie <span class="muted">(optioneel)</span><input name="notitie" placeholder="bv. bel aan bij de achterdeur"></label>
+    <label>Adres
+      <div class="ac">
+        <textarea name="adres" required rows="2" placeholder="Begin te typen, bv. Meir 1 Antwerpen" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="acList" aria-expanded="false"></textarea>
+        <ul id="acList" class="ac-list" role="listbox" hidden></ul>
+      </div>
+    </label>
+    <label><span>Notitie <span class="muted">(optioneel)</span></span><input name="notitie" placeholder="bv. bel aan bij de achterdeur"></label>
     <p id="editMsg" class="error" role="alert"></p>
     <div class="row">
       <button type="button" id="deleteBtn" class="danger">Verwijder</button>

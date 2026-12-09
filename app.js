@@ -231,6 +231,99 @@ function toast(msg) {
   toast.timer = setTimeout(() => { t.hidden = true; }, 2600);
 }
 
+/* ---------- adres-suggesties (Photon / OpenStreetMap, geen sleutel nodig) ---------- */
+const ac = { timer: null, ctrl: null, items: [], active: -1 };
+
+function formatPlace(p, typedNumber) {
+  const nr = p.housenumber || (p.type === 'street' && typedNumber) || '';
+  const street = p.street || (p.type === 'street' ? p.name : '') || '';
+  const line1 = street ? `${street}${nr ? ' ' + nr : ''}` : (p.name || '');
+  const line2 = [p.postcode, p.city || p.town || p.village || p.district].filter(Boolean).join(' ');
+  let s = [line1, line2].filter(Boolean).join(', ');
+  if (p.countrycode && p.countrycode !== 'BE') s += `, ${p.country}`;
+  return s;
+}
+
+function acClose() {
+  const list = $('#acList');
+  list.hidden = true; list.replaceChildren();
+  ac.items = []; ac.active = -1;
+  $('#editForm').adres.setAttribute('aria-expanded', 'false');
+}
+
+function acShow() {
+  const list = $('#acList');
+  if (!ac.items.length) return acClose();
+  list.replaceChildren(...ac.items.map((it, i) => {
+    const li = el('li', { role: 'option', 'aria-selected': String(i === ac.active) }, it.main);
+    if (it.sub) li.append(el('small', {}, it.sub));
+    li.addEventListener('mousedown', (e) => { e.preventDefault(); acPick(i); });
+    return li;
+  }), el('li', { class: 'ac-note', 'aria-hidden': 'true' }, 'Suggesties via OpenStreetMap'));
+  list.hidden = false;
+  $('#editForm').adres.setAttribute('aria-expanded', 'true');
+  list.children[ac.active]?.scrollIntoView({ block: 'nearest' });
+}
+
+function acPick(i) {
+  const ta = $('#editForm').adres;
+  ta.value = ac.items[i].value;
+  acClose();
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+
+async function acFetch(q) {
+  ac.ctrl?.abort();
+  ac.ctrl = new AbortController();
+  const typedNumber = (q.match(/\b(\d+[a-zA-Z]?)\b(?!.*\b\d{4}\b)/) || [])[1];
+  const url = 'https://photon.komoot.io/api/?' + new URLSearchParams({ q, limit: '7', lang: 'default', lat: '51.2', lon: '4.4' })
+    + '&layer=house&layer=street';
+  try {
+    const res = await fetch(url, { signal: ac.ctrl.signal });
+    if (!res.ok) return;
+    const { features = [] } = await res.json();
+    const seen = new Set();
+    ac.items = [];
+    for (const f of features) {
+      const value = formatPlace(f.properties, typedNumber);
+      if (!value || seen.has(value)) continue;
+      seen.add(value);
+      const [main, ...rest] = value.split(', ');
+      ac.items.push({ value, main, sub: rest.join(', ') });
+      if (ac.items.length >= 5) break;
+    }
+    ac.active = -1;
+    if (document.activeElement === $('#editForm').adres) acShow();
+  } catch (e) { if (e.name !== 'AbortError') console.warn('Suggesties mislukt', e); }
+}
+
+$('#editForm').adres.addEventListener('input', (e) => {
+  clearTimeout(ac.timer);
+  const q = e.target.value.replace(/\s+/g, ' ').trim();
+  if (q.length < 4) { ac.ctrl?.abort(); return acClose(); }
+  ac.timer = setTimeout(() => acFetch(q), 300);
+});
+$('#editForm').adres.addEventListener('keydown', (e) => {
+  if ($('#acList').hidden) {
+    if (e.key === 'Enter') { e.preventDefault(); $('#editForm').requestSubmit(); }
+    return;
+  }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const n = ac.items.length;
+    ac.active = (ac.active + (e.key === 'ArrowDown' ? 1 : -1) + n + 1) % (n + 1);
+    if (ac.active === n) ac.active = -1;
+    acShow();
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    if (ac.active >= 0) acPick(ac.active); else acClose();
+  } else if (e.key === 'Escape') {
+    e.preventDefault(); e.stopPropagation(); acClose();
+  }
+});
+$('#editForm').adres.addEventListener('blur', () => setTimeout(acClose, 150));
+
 /* ---------- dialogen ---------- */
 function openEdit(entry) {
   const f = $('#editForm');
@@ -241,6 +334,7 @@ function openEdit(entry) {
   f.notitie.value = entry ? entry.notitie || '' : '';
   $('#deleteBtn').hidden = !entry;
   $('#editMsg').textContent = '';
+  acClose();
   $('#editDlg').showModal();
   if (!entry) f.naam.focus();
 }
