@@ -482,12 +482,16 @@ function addPhoneRow(t = {}) {
 }
 $('#addPhoneBtn').addEventListener('click', () => addPhoneRow().querySelector('.ph-naam').focus());
 
+// Knop toont "Bezig…" tijdens fn(). De oorspronkelijke tekst wordt één keer onthouden,
+// en een tweede klik terwijl de knop bezig is, doet niets.
 async function busy(btn, fn, msgEl) {
+  if (btn.dataset.busy) return false;
+  btn.dataset.label ??= btn.textContent;
+  btn.dataset.busy = '1';
   btn.disabled = true;
-  const old = btn.textContent;
   btn.textContent = 'Bezig…';
   try { await fn(); return true; } catch (e) { if (msgEl) msgEl.textContent = e.message; else toast(e.message); return false; }
-  finally { btn.disabled = false; btn.textContent = old; }
+  finally { delete btn.dataset.busy; btn.disabled = false; btn.textContent = btn.dataset.label; }
 }
 
 $('#editForm').addEventListener('submit', async (ev) => {
@@ -666,7 +670,7 @@ function renderSaved() {
       el('div', { class: 'saved-ctl' },
         go,
         el('button', { type: 'button', class: 'small-btn', title: 'Laad om te bewerken', onclick: () => loadSaved(r) }, 'Laden'),
-        el('button', { type: 'button', class: 'small-btn ghost', title: 'Verwijder rit', 'aria-label': `Verwijder rit ${r.naam}`, onclick: () => deleteSaved(r) }, '×')));
+        el('button', { type: 'button', class: 'small-btn ghost', title: 'Verwijder rit', 'aria-label': `Verwijder rit ${r.naam}`, onclick: (ev) => deleteSaved(r, ev.currentTarget) }, '×')));
   }));
 }
 
@@ -681,6 +685,7 @@ function loadSaved(r) {
 }
 
 async function saveCurrentRit() {
+  if ($('#ritSave').dataset.busy) return;
   if (!rit.length) { $('#ritMsg').textContent = 'Voeg eerst stops toe.'; return; }
   const naam = (prompt('Naam voor deze rit:', state.loadedRit || '') || '').trim();
   if (!naam) return;
@@ -697,9 +702,9 @@ async function saveCurrentRit() {
   if (ok) { state.loadedRit = naam; renderSaved(); toast(`Rit "${naam}" bewaard ✓`); }
 }
 
-async function deleteSaved(r) {
+async function deleteSaved(r, btn) {
   if (!confirm(`Rit "${r.naam}" verwijderen?`)) return;
-  const ok = await busy($('#ritSave'), () => persist((list, p) => {
+  const ok = await busy(btn, () => persist((list, p) => {
     p.ritten = (p.ritten || []).filter((x) => x.id !== r.id);
     return list;
   }, 'Verwijder rit'), $('#ritMsg'));
@@ -729,7 +734,7 @@ function renderRit() {
   }
   if ($('#ritStart').value && !state.plaatsen[$('#ritStart').value]) $('#ritStart').value = '';
   $('#ritMsg').textContent = rit.length >= MAX_STOPS ? `Maximaal ${MAX_STOPS} stops in één rit.` : '';
-  $('#ritSave').disabled = !rit.length;
+  if (!$('#ritSave').dataset.busy) $('#ritSave').disabled = !rit.length;
   renderSaved();
 }
 
