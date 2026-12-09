@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#1f4e5f">
 <title>Adressen</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📍</text></svg>">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 
@@ -36,6 +36,7 @@
   <nav class="places">
     <button type="button" id="homeBtn" class="place">🏠 Home</button>
     <button type="button" id="workBtn" class="place">💼 Work</button>
+    <button type="button" id="ritBtn" class="place">🧭 Rit</button>
   </nav>
   <p id="count" class="count muted"></p>
   <ul id="list" class="list"></ul>
@@ -105,8 +106,48 @@
   </form>
 </dialog>
 
+<!-- Ritplanner -->
+<dialog id="ritDlg">
+  <h2>Rit plannen</h2>
+  <label class="rit-label">Vertrek
+    <select id="ritStart">
+      <option value="">📍 Huidige locatie</option>
+      <option value="home">🏠 Home</option>
+      <option value="work">💼 Work</option>
+    </select>
+  </label>
+  <div class="field">
+    <span class="field-label">Stops <span class="muted">(in volgorde)</span></span>
+    <ol id="ritStops" class="rit-stops"></ol>
+    <p id="ritEmpty" class="muted small">Nog geen stops. Voeg hieronder personen of adressen toe.</p>
+  </div>
+  <div class="field">
+    <span class="field-label">Persoon toevoegen</span>
+    <input id="ritSearch" placeholder="Zoek op naam…" autocomplete="off" spellcheck="false">
+    <div id="ritResults" class="rit-results"></div>
+  </div>
+  <div class="row rit-quick">
+    <button type="button" id="ritAdd_home">＋ 🏠 Home</button>
+    <button type="button" id="ritAdd_work">＋ 💼 Work</button>
+  </div>
+  <div class="field">
+    <span class="field-label">Ander adres</span>
+    <div class="row">
+      <div class="ac grow"><input id="ritFree" placeholder="Begin te typen…" aria-controls="acRit" aria-expanded="false"><ul id="acRit" class="ac-list" role="listbox" hidden></ul></div>
+      <button type="button" id="ritAddFree">Voeg toe</button>
+    </div>
+  </div>
+  <p id="ritMsg" class="error" role="alert"></p>
+  <div class="row">
+    <button type="button" id="ritClear" class="danger">Wis rit</button>
+    <span class="spacer"></span>
+    <button type="button" data-close>Sluit</button>
+    <a id="ritGo" class="btn primary" target="_blank" rel="noopener" href="#">Start rit in Maps</a>
+  </div>
+</dialog>
+
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

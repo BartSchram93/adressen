@@ -143,3 +143,35 @@ dialog hr { border: 0; border-top: 1px solid var(--line); margin: 1rem 0; }
 .phone-row { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: .4rem; }
 .ph-del { width: 40px; padding: 0; color: var(--muted); }
 .link-btn { justify-self: start; border: 0; background: none; color: var(--link); padding: .2rem 0; }
+
+/* Ritplanner */
+a.btn {
+  display: inline-flex; align-items: center; padding: .6rem 1rem; border-radius: 10px;
+  border: 1px solid var(--line); text-decoration: none; font-weight: 600;
+}
+a.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+a.btn.disabled { opacity: .5; pointer-events: none; }
+.grow { flex: 1; min-width: 0; }
+.rit-label { display: grid; gap: .3rem; }
+select { font: inherit; color: inherit; width: 100%; padding: .6rem .7rem; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.rit-stops { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.rit-stop {
+  display: grid; grid-template-columns: auto 1fr auto; gap: .6rem; align-items: center;
+  padding: .5rem .5rem .5rem .6rem; border: 1px solid var(--line); border-radius: 10px;
+}
+.rit-nr {
+  width: 1.6rem; height: 1.6rem; border-radius: 999px; display: grid; place-items: center;
+  background: var(--accent); color: var(--accent-ink); font-size: .85rem; font-weight: 700;
+}
+.rit-main { min-width: 0; display: grid; }
+.rit-main strong { font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rit-addr { font-size: .85rem; color: var(--link); text-decoration: none; overflow-wrap: anywhere; }
+.rit-ctl { display: flex; gap: .15rem; }
+.rit-ctl button { width: 32px; height: 32px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 1rem; }
+.rit-ctl button:hover:not(:disabled) { color: var(--ink); }
+.rit-ctl button:disabled { opacity: .3; cursor: default; }
+.rit-results { display: grid; gap: .3rem; }
+.rit-result { display: grid; text-align: left; gap: .1rem; padding: .45rem .7rem; }
+.rit-result small { color: var(--muted); font-size: .82rem; }
+.rit-quick { margin-bottom: .75rem; flex-wrap: wrap; }
+.places .place { min-width: 0; }

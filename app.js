@@ -4,7 +4,7 @@
 // Wijzigingen worden via de GitHub API teruggeschreven naar de repo.
 
 const FILE = 'data.enc.json';
-const LS = { key: 'adr.key', legacyToken: 'adr.token', repo: 'adr.repo' };
+const LS = { key: 'adr.key', legacyToken: 'adr.token', repo: 'adr.repo', rit: 'adr.rit' };
 const ITER = 600000;
 
 const $ = (s) => document.querySelector(s);
@@ -222,10 +222,13 @@ function search(entries, query) {
 }
 
 /* ---------- Google Maps ---------- */
-function mapsUrl(adres) {
+function mapsQuery(adres) {
   let q = adres.replace(/[,\s]+bus\s*\w+/i, '').trim();
   if (/\b\d{4}\b/.test(q) && !/belgi|nederland|france|deutschland|kingdom|koninkrijk|\buk\b/i.test(q)) q += ', België';
-  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`;
+  return q;
+}
+function mapsUrl(adres) {
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(mapsQuery(adres))}`;
 }
 
 /* ---------- render ---------- */
@@ -310,13 +313,14 @@ function acClose() {
 
 function acShow() {
   const list = ac.ul;
-  if (!ac.items.length) return acClose();
+  if (!ac.items.length && !ac.loading) return acClose();
   list.replaceChildren(...ac.items.map((it, i) => {
     const li = el('li', { role: 'option', 'aria-selected': String(i === ac.active) }, it.main);
     if (it.sub) li.append(el('small', {}, it.sub));
     li.addEventListener('mousedown', (e) => { e.preventDefault(); acPick(i); });
     return li;
-  }), el('li', { class: 'ac-note', 'aria-hidden': 'true' }, 'Suggesties via OpenStreetMap'));
+  }), el('li', { class: 'ac-note', 'aria-hidden': 'true' },
+    ac.loading ? (ac.items.length ? 'Meer zoeken…' : 'Zoeken…') : 'Suggesties via Vlaamse overheid en OpenStreetMap'));
   list.hidden = false;
   ac.ta.setAttribute('aria-expanded', 'true');
   list.children[ac.active]?.scrollIntoView({ block: 'nearest' });
@@ -330,30 +334,41 @@ function acPick(i) {
   ta.setSelectionRange(ta.value.length, ta.value.length);
 }
 
+// Twee bronnen tegelijk: de adresdienst van de Vlaamse overheid (snel, officiële namen, enkel Vlaanderen)
+// en Photon/OpenStreetMap (overal, ook afkortingen en buitenland, maar soms traag).
 async function acFetch(q) {
   ac.ctrl?.abort();
   ac.ctrl = new AbortController();
+  const sig = ac.ctrl.signal;
   const target = ac.ta;
-  const typedNumber = (q.match(/\b(\d+[a-zA-Z]?)\b(?!.*\b\d{4}\b)/) || [])[1];
-  const url = 'https://photon.komoot.io/api/?' + new URLSearchParams({ q, limit: '7', lang: 'default', lat: '51.2', lon: '4.4' })
-    + '&layer=house&layer=street';
-  try {
-    const res = await fetch(url, { signal: ac.ctrl.signal });
-    if (!res.ok) return;
-    const { features = [] } = await res.json();
-    const seen = new Set();
-    ac.items = [];
-    for (const f of features) {
-      const value = formatPlace(f.properties, typedNumber);
-      if (!value || seen.has(value)) continue;
-      seen.add(value);
+  const visible = () => !sig.aborted && ac.ta === target && document.activeElement === target;
+  ac.items = []; ac.active = -1; ac.loading = true;
+  if (visible()) acShow();
+  const add = (values) => {
+    if (sig.aborted) return;
+    const seen = new Set(ac.items.map((i) => norm(i.value)));
+    for (const value of values) {
+      if (!value || seen.has(norm(value)) || ac.items.length >= 6) continue;
+      seen.add(norm(value));
       const [main, ...rest] = value.split(', ');
       ac.items.push({ value, main, sub: rest.join(', ') });
-      if (ac.items.length >= 5) break;
     }
-    ac.active = -1;
-    if (document.activeElement === target && ac.ta === target) acShow();
-  } catch (e) { if (e.name !== 'AbortError') console.warn('Suggesties mislukt', e); }
+    if (visible()) acShow();
+  };
+  const vlaanderen = fetch('https://geo.api.vlaanderen.be/geolocation/v4/Suggestion?' + new URLSearchParams({ q, c: '5' }), { signal: sig })
+    .then((r) => (r.ok ? r.json() : {}))
+    .then((j) => add(j.SuggestionResult || []));
+  const typedNumber = (q.match(/\b(\d+[a-zA-Z]?)\b(?!.*\b\d{4}\b)/) || [])[1];
+  const photonSig = AbortSignal.any ? AbortSignal.any([sig, AbortSignal.timeout(15000)]) : sig;
+  const photon = fetch('https://photon.komoot.io/api/?' + new URLSearchParams({ q, limit: '7', lang: 'default', lat: '51.2', lon: '4.4' })
+    + '&layer=house&layer=street', { signal: photonSig })
+    .then((r) => (r.ok ? r.json() : {}))
+    .then(({ features = [] }) => add(features.map((f) => formatPlace(f.properties, typedNumber))));
+  const res = await Promise.allSettled([vlaanderen, photon]);
+  for (const r of res) if (r.status === 'rejected' && r.reason?.name !== 'AbortError' && r.reason?.name !== 'TimeoutError') console.warn('Suggesties mislukt', r.reason);
+  if (sig.aborted) return;
+  ac.loading = false;
+  if (visible()) acShow();
 }
 
 // Koppelt adres-suggesties aan een invoerveld + de <ul class="ac-list"> ernaast.
@@ -366,8 +381,8 @@ function attachAc(ta, ul, onEnter) {
     ac.ta = ta; ac.ul = ul;
     clearTimeout(ac.timer);
     const q = ta.value.replace(/\s+/g, ' ').trim();
-    if (q.length < 4) { ac.ctrl?.abort(); return acClose(); }
-    ac.timer = setTimeout(() => acFetch(q), 300);
+    if (q.length < 4) { ac.ctrl?.abort(); ac.loading = false; return acClose(); }
+    ac.timer = setTimeout(() => acFetch(q), 250);
   });
   ta.addEventListener('keydown', (e) => {
     if (ac.ta !== ta || ul.hidden) {
@@ -387,12 +402,13 @@ function attachAc(ta, ul, onEnter) {
       e.preventDefault(); e.stopPropagation(); acClose();
     }
   });
-  ta.addEventListener('blur', () => setTimeout(() => { if (ac.ta === ta) acClose(); }, 150));
+  ta.addEventListener('blur', () => setTimeout(() => { if (ac.ta === ta && document.activeElement !== ta) { ac.ctrl?.abort(); ac.loading = false; acClose(); } }, 150));
 }
 
 attachAc($('#editForm').adres, $('#acList'), () => $('#editForm').requestSubmit());
 attachAc($('#settingsForm').home, $('#acHome'));
 attachAc($('#settingsForm').work, $('#acWork'));
+attachAc($('#ritFree'), $('#acRit'), () => addFreeStop());
 
 /* ---------- dialogen ---------- */
 function openEdit(entry) {
@@ -517,6 +533,7 @@ function goPlace(k) {
   $('#settingsForm')[k].focus();
 }
 $('#homeBtn').addEventListener('click', () => goPlace('home'));
+$('#ritBtn').addEventListener('click', openRit);
 $('#workBtn').addEventListener('click', () => goPlace('work'));
 
 $('#changePwBtn').addEventListener('click', async () => {
@@ -535,10 +552,93 @@ $('#changePwBtn').addEventListener('click', async () => {
 $('#lockBtn').addEventListener('click', () => {
   if (!confirm('Dit toestel vergrendelen? Je moet daarna opnieuw het wachtwoord ingeven.')) return;
   Object.values(LS).forEach((k) => localStorage.removeItem(k));
+  localStorage.removeItem(LS.rit + '.start');
   location.reload();
 });
 
 document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
+
+/* ---------- ritplanner ---------- */
+// De rit wordt per toestel bewaard (localStorage); stops zijn { label, adres }.
+const MAX_STOPS = 10;
+let rit = [];
+try { rit = JSON.parse(localStorage.getItem(LS.rit) || '[]'); } catch { rit = []; }
+const saveRit = () => localStorage.setItem(LS.rit, JSON.stringify(rit));
+const PLACE_LABEL = { home: '🏠 Home', work: '💼 Work' };
+
+function ritUrl() {
+  const start = $('#ritStart').value;
+  const origin = start ? mapsQuery(state.plaatsen[start] || '') : ''; // leeg = huidige locatie
+  const segs = [origin, ...rit.map((s) => mapsQuery(s.adres))];
+  return 'https://www.google.com/maps/dir/' + segs.map(encodeURIComponent).join('/');
+}
+
+function renderRit() {
+  const ol = $('#ritStops');
+  ol.replaceChildren(...rit.map((s, i) => {
+    const mv = (d) => () => { const j = i + d; [rit[i], rit[j]] = [rit[j], rit[i]]; saveRit(); renderRit(); };
+    return el('li', { class: 'rit-stop' },
+      el('span', { class: 'rit-nr' }, String(i + 1)),
+      el('div', { class: 'rit-main' }, el('strong', {}, s.label),
+        el('a', { href: mapsUrl(s.adres), target: '_blank', rel: 'noopener', class: 'rit-addr', title: 'Enkel naar deze stop navigeren' }, s.adres)),
+      el('div', { class: 'rit-ctl' },
+        el('button', { type: 'button', title: 'Hoger', 'aria-label': 'Hoger', ...(i === 0 ? { disabled: '' } : {}), onclick: mv(-1) }, '↑'),
+        el('button', { type: 'button', title: 'Lager', 'aria-label': 'Lager', ...(i === rit.length - 1 ? { disabled: '' } : {}), onclick: mv(1) }, '↓'),
+        el('button', { type: 'button', title: 'Verwijder', 'aria-label': 'Verwijder stop', onclick: () => { rit.splice(i, 1); saveRit(); renderRit(); } }, '×')));
+  }));
+  $('#ritEmpty').hidden = rit.length > 0;
+  const go = $('#ritGo');
+  go.href = rit.length ? ritUrl() : '#';
+  go.classList.toggle('disabled', !rit.length);
+  for (const k of ['home', 'work']) {
+    $(`#ritAdd_${k}`).disabled = !state.plaatsen[k];
+    $(`#ritStart option[value="${k}"]`).disabled = !state.plaatsen[k];
+  }
+  if ($('#ritStart').value && !state.plaatsen[$('#ritStart').value]) $('#ritStart').value = '';
+  $('#ritMsg').textContent = rit.length >= MAX_STOPS ? `Maximaal ${MAX_STOPS} stops in één rit.` : '';
+}
+
+function addStop(stop) {
+  if (rit.length >= MAX_STOPS) { $('#ritMsg').textContent = `Maximaal ${MAX_STOPS} stops in één rit.`; return; }
+  rit.push(stop); saveRit(); renderRit();
+}
+
+function renderRitResults() {
+  const q = $('#ritSearch').value;
+  const box = $('#ritResults');
+  if (!q.trim()) return box.replaceChildren();
+  box.replaceChildren(...search(state.entries, q).slice(0, 5).map(({ e }) =>
+    el('button', { type: 'button', class: 'rit-result', onclick: () => {
+      addStop({ label: e.naam, adres: e.adres });
+      $('#ritSearch').value = ''; box.replaceChildren(); $('#ritSearch').focus();
+    } }, el('strong', {}, '＋ ' + e.naam), el('small', {}, e.adres))));
+}
+
+function addFreeStop() {
+  const v = $('#ritFree').value.trim().replace(/\s*\n\s*/g, ', ');
+  if (!v) return;
+  acClose();
+  addStop({ label: v.split(',')[0], adres: v });
+  $('#ritFree').value = '';
+}
+
+function openRit() {
+  $('#ritSearch').value = ''; $('#ritResults').replaceChildren(); $('#ritFree').value = '';
+  $('#ritStart').value = localStorage.getItem(LS.rit + '.start') || '';
+  renderRit();
+  $('#ritDlg').showModal();
+  $('#ritSearch').focus();
+}
+
+$('#ritSearch').addEventListener('input', renderRitResults);
+$('#ritSearch').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); $('#ritResults').querySelector('button')?.click(); }
+});
+$('#ritAddFree').addEventListener('click', addFreeStop);
+for (const k of ['home', 'work']) $(`#ritAdd_${k}`).addEventListener('click', () => addStop({ label: PLACE_LABEL[k], adres: state.plaatsen[k] }));
+$('#ritStart').addEventListener('change', () => { localStorage.setItem(LS.rit + '.start', $('#ritStart').value); renderRit(); });
+$('#ritClear').addEventListener('click', () => { if (rit.length && confirm('Alle stops wissen?')) { rit = []; saveRit(); renderRit(); } });
+$('#ritGo').addEventListener('click', (e) => { if (!rit.length) e.preventDefault(); });
 
 /* ---------- opstart ---------- */
 function showApp() {
