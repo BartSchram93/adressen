@@ -24,3 +24,8 @@ node tools/encrypt.mjs seed.json data.enc.json
 ```
 
 `seed.json` (`{"entries":[{"naam":"…","adres":"…"}]}`) staat in `.gitignore` en mag nooit gecommit worden.
+
+## Na een wijziging aan de code
+
+Verhoog het versienummer in `index.html` (`style.css?v=…` en `app.js?v=…`), anders blijven browsers
+tot 10 minuten de oude versie gebruiken.
