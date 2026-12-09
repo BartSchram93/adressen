@@ -222,7 +222,7 @@ function search(entries, query) {
     }
     if (total) out.push({ e, score: total });
   }
-  return out.sort((a, b) => b.score - a.score || a.e.naam.localeCompare(b.e.naam, 'nl'));
+  return out.sort((a, b) => b.score - a.score || naamVan(a.e).localeCompare(naamVan(b.e), 'nl'));
 }
 
 /* ---------- Google Maps ---------- */
@@ -249,18 +249,18 @@ function el(tag, attrs = {}, ...kids) {
 
 function render() {
   const query = $('#q').value;
-  const sorted = [...state.entries].sort((a, b) => a.naam.localeCompare(b.naam, 'nl'));
+  const sorted = [...state.entries].sort((a, b) => naamVan(a).localeCompare(naamVan(b), 'nl'));
   const results = search(sorted, query);
   const list = $('#list');
   list.replaceChildren(...results.map(({ e }) => {
     const link = el('a', { class: 'item-addr', href: mapsUrl(e.adres), target: '_blank', rel: 'noopener', title: 'Navigeer met Google Maps' });
     link.innerHTML = PIN;
     link.append(el('span', {}, e.adres));
-    const main = el('div', { class: 'item-main' }, el('p', { class: 'item-name' }, e.naam), link);
+    const main = el('div', { class: 'item-main' }, el('p', { class: 'item-name' }, naamVan(e)), link);
     const people = personenOf(e);
     if (people.length) main.append(el('div', { class: 'people' }, ...people.map(personCard)));
     return el('li', { class: 'item' }, main,
-      el('button', { class: 'edit-btn', title: 'Wijzig', 'aria-label': `Wijzig ${e.naam}`, onclick: () => openEdit(e) }, '✎'));
+      el('button', { class: 'edit-btn', title: 'Wijzig', 'aria-label': `Wijzig ${naamVan(e)}`, onclick: () => openEdit(e) }, '✎'));
   }));
   $('#empty').hidden = results.length > 0;
   renderPlaces();
@@ -284,6 +284,8 @@ function derivePersonen(e) {
   }
   return ps;
 }
+// Naam om te tonen: de naam van het adres, anders de namen van de personen, anders het adres zelf.
+const naamVan = (e) => (e.naam || '').trim() || personenOf(e).map((p) => p.naam).filter(Boolean).join(', ') || e.adres || '';
 const personenOf = (e) => (Array.isArray(e.personen) ? e.personen : derivePersonen(e));
 // Zet personen op een entry en leidt telefoons/verjaardagen af (voor oudere app-versies).
 function withPersonen(e, personen) {
@@ -631,7 +633,8 @@ $('#editForm').addEventListener('submit', async (ev) => {
   if (err) { $('#editMsg').textContent = 'Personen: ' + err.error + '.'; return; }
   const item = withPersonen({ naam: f.naam.value.trim(), adres: f.adres.value.trim().replace(/\s*\n\s*/g, ', ') },
     rows.map((r) => r.value).filter(Boolean));
-  if (!item.naam || !item.adres) return;
+  if (!item.adres) return;
+  if (!item.naam && !item.personen.length) { $('#editMsg').textContent = 'Geef een naam, of voeg minstens één persoon toe.'; f.naam.focus(); return; }
   const id = state.editingId;
   const ok = await busy($('#saveBtn'), () => persist((list) => {
     if (id) {
@@ -649,7 +652,7 @@ $('#editForm').addEventListener('submit', async (ev) => {
 $('#deleteBtn').addEventListener('click', async () => {
   const id = state.editingId;
   const e = state.entries.find((x) => x.id === id);
-  if (!e || !confirm(`"${e.naam}" verwijderen?`)) return;
+  if (!e || !confirm(`"${naamVan(e)}" verwijderen?`)) return;
   const ok = await busy($('#deleteBtn'), () => persist((list) => list.filter((x) => x.id !== id), 'Verwijder adres'), $('#editMsg'));
   if (ok) { $('#editDlg').close(); toast('Verwijderd'); }
 });
@@ -876,6 +879,7 @@ function renderRit() {
   $('#ritEmpty').hidden = rit.length > 0;
   $('#ritOptRow').hidden = rit.length < 2;
   $('#ritOptMsg').textContent = optNote && optNote.key === ritKey() ? optNote.text : '';
+  scheduleDuration();
   const go = $('#ritGo');
   go.href = rit.length ? ritUrl() : '#';
   go.classList.toggle('disabled', !rit.length);
@@ -976,6 +980,46 @@ function bestOrder(d, fixedLast) {
 
 const fmtDur = (sec) => { const m = Math.round(sec / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} u ${m % 60} min`; };
 
+// Rijtijd van de rit zoals hij nu staat; wordt telkens herberekend als de stops of het vertrek veranderen.
+const durState = { key: '', text: '' };
+let durTimer;
+const setDur = (t) => { $('#ritDur').textContent = t; };
+function scheduleDuration() {
+  clearTimeout(durTimer);
+  const key = ritKey();
+  if (!rit.length || !$('#ritDlg').open) return setDur('');
+  if (durState.key === key) return setDur(durState.text);
+  setDur('🚗 Rijtijd berekenen…');
+  durTimer = setTimeout(() => computeDuration(key), 700);
+}
+async function computeDuration(key) {
+  const done = (text) => { durState.key = key; durState.text = text; if (ritKey() === key) setDur(text); };
+  try {
+    const start = $('#ritStart').value;
+    let origin = start && state.plaatsen[start] ? state.plaatsen[start] : null;
+    if (!origin) { // huidige locatie: enkel als je dat al toegestaan hebt (geen onverwachte vraag)
+      let granted = false;
+      try { granted = (await navigator.permissions.query({ name: 'geolocation' })).state === 'granted'; } catch { /* onbekend */ }
+      if (granted) origin = await currentPosition().catch(() => null);
+    }
+    const labels = [...(origin ? ['het vertrekpunt'] : []), ...rit.map((st) => st.label)];
+    const adressen = [...(origin ? [origin] : []), ...rit.map((st) => stopAdres(st))];
+    if (adressen.length < 2) return done('');
+    const pts = [];
+    for (const [i, a] of adressen.entries()) {
+      const c = await geocode(a);
+      if (ritKey() !== key) return;
+      if (!c) return done(`🚗 Rijtijd onbekend: "${labels[i]}" niet gevonden op de kaart.`);
+      pts.push(c);
+    }
+    const j = await fetch(`https://router.project-osrm.org/route/v1/driving/${pts.map(([la, lo]) => `${lo.toFixed(6)},${la.toFixed(6)}`).join(';')}?overview=false`,
+      { signal: AbortSignal.timeout(15000) }).then((r) => r.json());
+    if (j.code !== 'Ok') throw new Error(j.code);
+    const r = j.routes[0];
+    done(`🚗 ± ${fmtDur(r.duration)} rijden · ${Math.round(r.distance / 1000)} km${origin ? '' : ' (vanaf de eerste stop)'}`);
+  } catch { if (ritKey() === key) { durState.key = ''; setDur('🚗 Rijtijd kon niet berekend worden.'); } }
+}
+
 async function optimizeRit() {
   const btn = $('#ritOpt');
   if (rit.length < 2) return;
@@ -1021,9 +1065,9 @@ function renderRitResults() {
   if (!q.trim()) return box.replaceChildren();
   box.replaceChildren(...search(state.entries, q).slice(0, 5).map(({ e }) =>
     el('button', { type: 'button', class: 'rit-result', onclick: () => {
-      addStop({ label: e.naam, adres: e.adres, entryId: e.id });
+      addStop({ label: naamVan(e), adres: e.adres, entryId: e.id });
       $('#ritSearch').value = ''; box.replaceChildren(); $('#ritSearch').focus();
-    } }, el('strong', {}, '＋ ' + e.naam), el('small', {}, e.adres))));
+    } }, el('strong', {}, '＋ ' + naamVan(e)), el('small', {}, e.adres))));
 }
 
 function addFreeStop() {
@@ -1037,8 +1081,8 @@ function addFreeStop() {
 function openRit() {
   $('#ritSearch').value = ''; $('#ritResults').replaceChildren(); $('#ritFree').value = '';
   $('#ritStart').value = localStorage.getItem(LS.rit + '.start') || '';
-  renderRit();
   $('#ritDlg').showModal();
+  renderRit();
   $('#ritSearch').focus();
 }
 

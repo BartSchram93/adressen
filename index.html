@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#1f4e5f">
 <title>Adressen</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📍</text></svg>">
-<link rel="stylesheet" href="style.css?v=22">
+<link rel="stylesheet" href="style.css?v=23">
 </head>
 <body>
 
@@ -50,7 +50,7 @@
 <dialog id="editDlg">
   <form id="editForm" method="dialog">
     <h2 id="editTitle">Adres</h2>
-    <label>Naam(en)<input name="naam" required placeholder="Jan & Erika"></label>
+    <label><span>Naam(en) <span class="muted">(leeg = namen van de personen)</span></span><input name="naam" placeholder="Jan & Erika"></label>
     <label>Adres
       <div class="ac">
         <textarea name="adres" required rows="2" placeholder="Begin te typen, bv. Meir 1 Antwerpen" aria-controls="acList" aria-expanded="false"></textarea>
@@ -141,6 +141,7 @@
   <div class="field">
     <span class="field-label">Stops <span class="muted">(in volgorde)</span></span>
     <ol id="ritStops" class="rit-stops"></ol>
+    <p id="ritDur" class="rit-dur" role="status"></p>
     <div id="ritOptRow" class="rit-opt" hidden>
       <button type="button" id="ritOpt" class="small-btn">⚡ Beste volgorde</button>
       <label class="rit-opt-fixed"><input type="checkbox" id="ritOptFixed" checked> laatste stop blijft laatste</label>
@@ -176,6 +177,6 @@
 
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="app.js?v=22"></script>
+<script src="app.js?v=23"></script>
 </body>
 </html>
