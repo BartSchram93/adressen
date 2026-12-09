@@ -12,7 +12,7 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 
 // token: GitHub-token, versleuteld mee bewaard in de lijst zelf
-const state = { file: null, key: null, entries: [], token: '', tokenInvalid: false, editingId: null };
+const state = { file: null, key: null, entries: [], plaatsen: {}, token: '', tokenInvalid: false, editingId: null };
 
 /* ---------- base64 ---------- */
 function toB64(u8) {
@@ -34,11 +34,12 @@ async function deriveKey(password, saltB64, iter) {
     { name: 'PBKDF2', hash: 'SHA-256', salt: fromB64(saltB64), iterations: iter },
     base, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
 }
-// Inhoud: { entries: [...], token?: "github_pat_..." }
+// Inhoud: { entries: [{id,naam,adres,notitie,telefoons:[{naam,nummer}]}], plaatsen?: {home,work}, token?: "..." }
+// Velden die deze site niet kent, blijven bij opslaan ongemoeid (de Android-app gebruikt hetzelfde bestand).
 async function decryptPayload(file, key) {
   const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(file.iv) }, key, fromB64(file.ct));
   const p = JSON.parse(dec.decode(pt));
-  return { entries: p.entries || [], token: p.token || '' };
+  return { ...p, entries: p.entries || [], token: p.token || '' };
 }
 async function encryptPayload(payload, key, saltB64, iter) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -47,6 +48,7 @@ async function encryptPayload(payload, key, saltB64, iter) {
 }
 function applyPayload(p) {
   state.entries = p.entries;
+  state.plaatsen = p.plaatsen || {};
   state.token = p.token || localStorage.getItem(LS.legacyToken) || '';
 }
 async function rememberKey(key, salt) {
@@ -130,7 +132,9 @@ async function persist(mutate, message, opts = {}) {
     try {
       const { file, sha } = await fetchRemote();
       const remote = await decryptPayload(file, state.key);
-      const payload = { entries: mutate(remote.entries), token: opts.newToken || remote.token || state.token };
+      // mutate(entries, payload) mag ook andere velden van de payload aanpassen (bv. plaatsen)
+      const entries = mutate(remote.entries, remote);
+      const payload = { ...remote, entries, token: opts.newToken || remote.token || state.token };
       const target = opts.newKey || { key: state.key, salt: file.salt, iter: file.iter };
       const out = await encryptPayload(payload, target.key, target.salt, target.iter);
       await gh(FILE, {
@@ -139,6 +143,7 @@ async function persist(mutate, message, opts = {}) {
       });
       state.file = out;
       state.entries = payload.entries;
+      state.plaatsen = payload.plaatsen || {};
       state.token = payload.token;
       state.tokenInvalid = false;
       localStorage.removeItem(LS.legacyToken);
@@ -202,7 +207,7 @@ function search(entries, query) {
   if (!qs.length) return entries.map((e) => ({ e, score: 0 }));
   const out = [];
   for (const e of entries) {
-    const nameW = words(e.naam), addrW = words(`${e.adres} ${e.notitie || ''}`);
+    const nameW = words([e.naam, ...(e.telefoons || []).map((t) => t.naam || '')].join(' ')), addrW = words(`${e.adres} ${e.notitie || ''}`);
     let total = 0;
     for (const q of qs) {
       let best = 0;
@@ -245,6 +250,13 @@ function render() {
     link.innerHTML = PIN;
     link.append(el('span', {}, e.adres));
     const main = el('div', { class: 'item-main' }, el('p', { class: 'item-name' }, e.naam), link);
+    const phones = (e.telefoons || []).filter((t) => t.nummer);
+    if (phones.length) {
+      main.append(el('div', { class: 'item-phones' }, ...phones.map((t) => el('button', {
+        type: 'button', class: 'phone', title: `${t.naam || t.nummer} bellen`,
+        onclick: () => callNumber(t),
+      }, el('span', { class: 'phone-name' }, t.naam || 'Gsm'), el('span', { class: 'phone-nr' }, '📞 ' + t.nummer)))));
+    }
     if (e.notitie) main.append(el('p', { class: 'item-note' }, e.notitie));
     return el('li', { class: 'item' }, main,
       el('button', { class: 'edit-btn', title: 'Wijzig', 'aria-label': `Wijzig ${e.naam}`, onclick: () => openEdit(e) }, '✎'));
@@ -252,6 +264,21 @@ function render() {
   const n = state.entries.length;
   $('#count').textContent = query.trim() ? `${results.length} van ${n} adressen` : `${n} adressen`;
   $('#empty').hidden = results.length > 0;
+  renderPlaces();
+}
+
+function callNumber(t) {
+  if (!confirm(`${t.naam || t.nummer} bellen?`)) return;
+  location.href = 'tel:' + t.nummer.replace(/[^\d+]/g, '');
+}
+
+function renderPlaces() {
+  for (const k of ['home', 'work']) {
+    const b = $(`#${k}Btn`);
+    const a = state.plaatsen[k];
+    b.classList.toggle('unset', !a);
+    b.title = a ? `Navigeer naar ${a}` : 'Nog niet ingesteld';
+  }
 }
 
 function toast(msg) {
@@ -275,14 +302,14 @@ function formatPlace(p, typedNumber) {
 }
 
 function acClose() {
-  const list = $('#acList');
-  list.hidden = true; list.replaceChildren();
+  if (!ac.ul) return;
+  ac.ul.hidden = true; ac.ul.replaceChildren();
   ac.items = []; ac.active = -1;
-  $('#editForm').adres.setAttribute('aria-expanded', 'false');
+  ac.ta.setAttribute('aria-expanded', 'false');
 }
 
 function acShow() {
-  const list = $('#acList');
+  const list = ac.ul;
   if (!ac.items.length) return acClose();
   list.replaceChildren(...ac.items.map((it, i) => {
     const li = el('li', { role: 'option', 'aria-selected': String(i === ac.active) }, it.main);
@@ -291,12 +318,12 @@ function acShow() {
     return li;
   }), el('li', { class: 'ac-note', 'aria-hidden': 'true' }, 'Suggesties via OpenStreetMap'));
   list.hidden = false;
-  $('#editForm').adres.setAttribute('aria-expanded', 'true');
+  ac.ta.setAttribute('aria-expanded', 'true');
   list.children[ac.active]?.scrollIntoView({ block: 'nearest' });
 }
 
 function acPick(i) {
-  const ta = $('#editForm').adres;
+  const ta = ac.ta;
   ta.value = ac.items[i].value;
   acClose();
   ta.focus();
@@ -306,6 +333,7 @@ function acPick(i) {
 async function acFetch(q) {
   ac.ctrl?.abort();
   ac.ctrl = new AbortController();
+  const target = ac.ta;
   const typedNumber = (q.match(/\b(\d+[a-zA-Z]?)\b(?!.*\b\d{4}\b)/) || [])[1];
   const url = 'https://photon.komoot.io/api/?' + new URLSearchParams({ q, limit: '7', lang: 'default', lat: '51.2', lon: '4.4' })
     + '&layer=house&layer=street';
@@ -324,35 +352,47 @@ async function acFetch(q) {
       if (ac.items.length >= 5) break;
     }
     ac.active = -1;
-    if (document.activeElement === $('#editForm').adres) acShow();
+    if (document.activeElement === target && ac.ta === target) acShow();
   } catch (e) { if (e.name !== 'AbortError') console.warn('Suggesties mislukt', e); }
 }
 
-$('#editForm').adres.addEventListener('input', (e) => {
-  clearTimeout(ac.timer);
-  const q = e.target.value.replace(/\s+/g, ' ').trim();
-  if (q.length < 4) { ac.ctrl?.abort(); return acClose(); }
-  ac.timer = setTimeout(() => acFetch(q), 300);
-});
-$('#editForm').adres.addEventListener('keydown', (e) => {
-  if ($('#acList').hidden) {
-    if (e.key === 'Enter') { e.preventDefault(); $('#editForm').requestSubmit(); }
-    return;
-  }
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    e.preventDefault();
-    const n = ac.items.length;
-    ac.active = (ac.active + (e.key === 'ArrowDown' ? 1 : -1) + n + 1) % (n + 1);
-    if (ac.active === n) ac.active = -1;
-    acShow();
-  } else if (e.key === 'Enter') {
-    e.preventDefault();
-    if (ac.active >= 0) acPick(ac.active); else acClose();
-  } else if (e.key === 'Escape') {
-    e.preventDefault(); e.stopPropagation(); acClose();
-  }
-});
-$('#editForm').adres.addEventListener('blur', () => setTimeout(acClose, 150));
+// Koppelt adres-suggesties aan een invoerveld + de <ul class="ac-list"> ernaast.
+function attachAc(ta, ul, onEnter) {
+  ta.setAttribute('role', 'combobox');
+  ta.setAttribute('aria-autocomplete', 'list');
+  ta.setAttribute('autocomplete', 'off');
+  ta.addEventListener('input', () => {
+    if (ac.ta !== ta) acClose();
+    ac.ta = ta; ac.ul = ul;
+    clearTimeout(ac.timer);
+    const q = ta.value.replace(/\s+/g, ' ').trim();
+    if (q.length < 4) { ac.ctrl?.abort(); return acClose(); }
+    ac.timer = setTimeout(() => acFetch(q), 300);
+  });
+  ta.addEventListener('keydown', (e) => {
+    if (ac.ta !== ta || ul.hidden) {
+      if (e.key === 'Enter') { e.preventDefault(); onEnter?.(); }
+      return;
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = ac.items.length;
+      ac.active = (ac.active + (e.key === 'ArrowDown' ? 1 : -1) + n + 1) % (n + 1);
+      if (ac.active === n) ac.active = -1;
+      acShow();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (ac.active >= 0) acPick(ac.active); else acClose();
+    } else if (e.key === 'Escape') {
+      e.preventDefault(); e.stopPropagation(); acClose();
+    }
+  });
+  ta.addEventListener('blur', () => setTimeout(() => { if (ac.ta === ta) acClose(); }, 150));
+}
+
+attachAc($('#editForm').adres, $('#acList'), () => $('#editForm').requestSubmit());
+attachAc($('#settingsForm').home, $('#acHome'));
+attachAc($('#settingsForm').work, $('#acWork'));
 
 /* ---------- dialogen ---------- */
 function openEdit(entry) {
@@ -362,12 +402,27 @@ function openEdit(entry) {
   f.naam.value = entry ? entry.naam : '';
   f.adres.value = entry ? entry.adres : '';
   f.notitie.value = entry ? entry.notitie || '' : '';
+  $('#phones').replaceChildren();
+  for (const t of (entry && entry.telefoons) || []) addPhoneRow(t);
   $('#deleteBtn').hidden = !entry;
   $('#editMsg').textContent = '';
   acClose();
   $('#editDlg').showModal();
   if (!entry) f.naam.focus();
 }
+
+function addPhoneRow(t = {}) {
+  const row = el('div', { class: 'phone-row' },
+    el('input', { class: 'ph-naam', placeholder: 'Naam', 'aria-label': 'Naam bij gsm-nummer' }),
+    el('input', { class: 'ph-nr', type: 'tel', inputmode: 'tel', placeholder: '+32 470 12 34 56', 'aria-label': 'Gsm-nummer' }),
+    el('button', { type: 'button', class: 'ph-del', title: 'Verwijder nummer', 'aria-label': 'Verwijder nummer',
+      onclick: () => row.remove() }, '×'));
+  row.querySelector('.ph-naam').value = t.naam || '';
+  row.querySelector('.ph-nr').value = t.nummer || '';
+  $('#phones').append(row);
+  return row;
+}
+$('#addPhoneBtn').addEventListener('click', () => addPhoneRow().querySelector('.ph-naam').focus());
 
 async function busy(btn, fn, msgEl) {
   btn.disabled = true;
@@ -380,7 +435,10 @@ async function busy(btn, fn, msgEl) {
 $('#editForm').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const f = ev.target;
-  const item = { naam: f.naam.value.trim(), adres: f.adres.value.trim().replace(/\s*\n\s*/g, ', '), notitie: f.notitie.value.trim() };
+  const telefoons = [...$('#phones').querySelectorAll('.phone-row')]
+    .map((r) => ({ naam: r.querySelector('.ph-naam').value.trim(), nummer: r.querySelector('.ph-nr').value.trim() }))
+    .filter((t) => t.nummer);
+  const item = { naam: f.naam.value.trim(), adres: f.adres.value.trim().replace(/\s*\n\s*/g, ', '), notitie: f.notitie.value.trim(), telefoons };
   if (!item.naam || !item.adres) return;
   const id = state.editingId;
   const ok = await busy($('#saveBtn'), () => persist((list) => {
@@ -418,6 +476,8 @@ function openSettings(msg = '') {
     : state.tokenInvalid ? '⚠ GitHub weigert het bewaarde token (verlopen of ingetrokken). Plak een nieuw token.'
     : '✓ GitHub-token is ingesteld. Bewerken kan op elk toestel met het wachtwoord.';
   f.newPw.value = f.newPw2.value = '';
+  f.home.value = state.plaatsen.home || '';
+  f.work.value = state.plaatsen.work || '';
   $('#settingsMsg').textContent = msg;
   if (!$('#settingsDlg').open) $('#settingsDlg').showModal();
 }
@@ -436,6 +496,28 @@ $('#settingsForm').addEventListener('submit', async (ev) => {
   $('#settingsDlg').close();
   toast(t ? 'Token versleuteld bewaard ✓' : 'Instellingen bewaard');
 });
+
+$('#savePlacesBtn').addEventListener('click', async () => {
+  const f = $('#settingsForm');
+  const home = f.home.value.trim().replace(/\s*\n\s*/g, ', '), work = f.work.value.trim().replace(/\s*\n\s*/g, ', ');
+  const ok = await busy($('#savePlacesBtn'), () => persist((list, p) => {
+    const pl = { ...(p.plaatsen || {}) };
+    home ? (pl.home = home) : delete pl.home;
+    work ? (pl.work = work) : delete pl.work;
+    p.plaatsen = pl;
+    return list;
+  }, 'Wijzig Home/Work'), $('#settingsMsg'));
+  if (ok) { $('#settingsDlg').close(); toast('Home/Work bewaard ✓'); }
+});
+
+function goPlace(k) {
+  const a = state.plaatsen[k];
+  if (a) return window.open(mapsUrl(a), '_blank', 'noopener');
+  openSettings(`Stel eerst je ${k === 'home' ? 'Home' : 'Work'}-adres in.`);
+  $('#settingsForm')[k].focus();
+}
+$('#homeBtn').addEventListener('click', () => goPlace('home'));
+$('#workBtn').addEventListener('click', () => goPlace('work'));
 
 $('#changePwBtn').addEventListener('click', async () => {
   const f = $('#settingsForm');

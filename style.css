@@ -122,3 +122,24 @@ dialog hr { border: 0; border-top: 1px solid var(--line); margin: 1rem 0; }
 .ac-list li[aria-selected="true"], .ac-list li:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .ac-list .ac-note { cursor: default; color: var(--muted); font-size: .78rem; padding: .3rem .65rem; }
 .ac-list .ac-note:hover { background: none; }
+
+/* Home / Work */
+.places { max-width: 760px; margin: .6rem auto 0; padding: 0 .75rem; display: flex; gap: .5rem; }
+.place { flex: 1; font-weight: 600; padding: .7rem .5rem; }
+.place.unset { color: var(--muted); font-weight: 500; border-style: dashed; }
+
+/* Gsm-nummers in de lijst */
+.item-phones { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .45rem; }
+.phone {
+  display: grid; text-align: left; gap: 0; padding: .3rem .65rem; border-radius: 10px; line-height: 1.25;
+  background: color-mix(in srgb, var(--accent) 8%, var(--card));
+}
+.phone-name { font-size: .78rem; color: var(--muted); }
+.phone-nr { font-size: .92rem; color: var(--link); white-space: nowrap; }
+
+/* Gsm-nummers in de bewerkdialoog */
+.field { display: grid; gap: .4rem; margin-bottom: .75rem; }
+.field-label { font-size: .92rem; font-weight: 500; }
+.phone-row { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: .4rem; }
+.ph-del { width: 40px; padding: 0; color: var(--muted); }
+.link-btn { justify-self: start; border: 0; background: none; color: var(--link); padding: .2rem 0; }

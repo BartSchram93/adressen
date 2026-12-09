@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#1f4e5f">
 <title>Adressen</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📍</text></svg>">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 
@@ -33,6 +33,10 @@
     <button id="addBtn" class="icon-btn primary" title="Adres toevoegen" aria-label="Adres toevoegen">＋</button>
     <button id="settingsBtn" class="icon-btn" title="Instellingen" aria-label="Instellingen">⚙</button>
   </header>
+  <nav class="places">
+    <button type="button" id="homeBtn" class="place">🏠 Home</button>
+    <button type="button" id="workBtn" class="place">💼 Work</button>
+  </nav>
   <p id="count" class="count muted"></p>
   <ul id="list" class="list"></ul>
   <p id="empty" class="empty muted" hidden>Niets gevonden.</p>
@@ -45,10 +49,15 @@
     <label>Naam(en)<input name="naam" required placeholder="Jan & Erika"></label>
     <label>Adres
       <div class="ac">
-        <textarea name="adres" required rows="2" placeholder="Begin te typen, bv. Meir 1 Antwerpen" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="acList" aria-expanded="false"></textarea>
+        <textarea name="adres" required rows="2" placeholder="Begin te typen, bv. Meir 1 Antwerpen" aria-controls="acList" aria-expanded="false"></textarea>
         <ul id="acList" class="ac-list" role="listbox" hidden></ul>
       </div>
     </label>
+    <div class="field">
+      <span class="field-label">Gsm-nummers <span class="muted">(optioneel)</span></span>
+      <div id="phones"></div>
+      <button type="button" id="addPhoneBtn" class="link-btn">＋ Gsm-nummer</button>
+    </div>
     <label><span>Notitie <span class="muted">(optioneel)</span></span><input name="notitie" placeholder="bv. bel aan bij de achterdeur"></label>
     <p id="editMsg" class="error" role="alert"></p>
     <div class="row">
@@ -78,6 +87,11 @@
       <button type="submit" class="primary" id="saveSettingsBtn">Bewaar token</button>
     </div>
     <hr>
+    <h3>Home &amp; Work</h3>
+    <label>🏠 Home<div class="ac"><input name="home" placeholder="Begin te typen…" aria-controls="acHome" aria-expanded="false"><ul id="acHome" class="ac-list" role="listbox" hidden></ul></div></label>
+    <label>💼 Work<div class="ac"><input name="work" placeholder="Begin te typen…" aria-controls="acWork" aria-expanded="false"><ul id="acWork" class="ac-list" role="listbox" hidden></ul></div></label>
+    <div class="row"><span class="spacer"></span><button type="button" id="savePlacesBtn">Bewaar Home/Work</button></div>
+    <hr>
     <h3>Wachtwoord wijzigen</h3>
     <label>Nieuw wachtwoord<input name="newPw" type="password" autocomplete="new-password" minlength="8"></label>
     <label>Herhaal<input name="newPw2" type="password" autocomplete="new-password" minlength="8"></label>
@@ -93,6 +107,6 @@
 
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
