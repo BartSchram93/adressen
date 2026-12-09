@@ -409,7 +409,9 @@ const ac = { timer: null, ctrl: null, items: [], active: -1 };
 function formatPlace(p, typedNumber) {
   const nr = p.housenumber || (p.type === 'street' && typedNumber) || '';
   const street = p.street || (p.type === 'street' ? p.name : '') || '';
-  const line1 = street ? `${street}${nr ? ' ' + nr : ''}` : (p.name || '');
+  const addr = street ? `${street}${nr ? ' ' + nr : ''}` : '';
+  const poi = p.name && p.name !== street && p.type === 'house' ? p.name : '';
+  const line1 = [poi, addr].filter(Boolean).join(', ') || p.name || '';
   const line2 = [p.postcode, p.city || p.town || p.village || p.district].filter(Boolean).join(' ');
   let s = [line1, line2].filter(Boolean).join(', ');
   if (p.countrycode && p.countrycode !== 'BE') s += `, ${p.country}`;
@@ -432,7 +434,8 @@ function acShow() {
     li.addEventListener('mousedown', (e) => { e.preventDefault(); acPick(i); });
     return li;
   }), el('li', { class: 'ac-note', 'aria-hidden': 'true' },
-    ac.loading ? (ac.items.length ? 'Meer zoeken…' : 'Zoeken…') : 'Suggesties via Vlaamse overheid en OpenStreetMap'));
+    ac.loading ? (ac.items.length ? 'Meer zoeken…' : 'Zoeken… (Enter = gebruik zoals getypt, Google Maps zoekt het zelf)')
+      : ac.items.length ? 'Suggesties via Vlaamse overheid en OpenStreetMap' : 'Geen suggesties. Enter = gebruik zoals getypt.'));
   list.hidden = false;
   ac.ta.setAttribute('aria-expanded', 'true');
   list.children[ac.active]?.scrollIntoView({ block: 'nearest' });
@@ -448,6 +451,7 @@ function acPick(i) {
 
 // Twee bronnen tegelijk: de adresdienst van de Vlaamse overheid (snel, officiële namen, enkel Vlaanderen)
 // en Photon/OpenStreetMap (overal, ook afkortingen en buitenland, maar soms traag).
+const photonCache = new Map();
 async function acFetch(q) {
   ac.ctrl?.abort();
   ac.ctrl = new AbortController();
@@ -471,10 +475,17 @@ async function acFetch(q) {
     .then((r) => (r.ok ? r.json() : {}))
     .then((j) => add(j.SuggestionResult || []));
   const typedNumber = (q.match(/\b(\d+[a-zA-Z]?)\b(?!.*\b\d{4}\b)/) || [])[1];
-  const photonSig = AbortSignal.any ? AbortSignal.any([sig, AbortSignal.timeout(15000)]) : sig;
-  const photon = fetch('https://photon.komoot.io/api/?' + new URLSearchParams({ q, limit: '7', lang: 'default', lat: '51.2', lon: '4.4' })
-    + '&layer=house&layer=street', { signal: photonSig })
-    .then((r) => (r.ok ? r.json() : {}))
+  // Photon is soms erg traag: antwoorden worden onthouden en we wachten er hooguit 6 s op. De vraag loopt
+  // op de achtergrond verder, zodat het antwoord bij een volgende poging meteen klaarstaat.
+  let photonReq = photonCache.get(q);
+  if (!photonReq) {
+    photonReq = fetch('https://photon.komoot.io/api/?' + new URLSearchParams({ q, limit: '7', lang: 'default', lat: '51.2', lon: '4.4' }),
+      { signal: AbortSignal.timeout(60000) })
+      .then((r) => (r.ok ? r.json() : {}))
+      .catch((e) => { photonCache.delete(q); throw e; });
+    photonCache.set(q, photonReq);
+  }
+  const photon = Promise.race([photonReq, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('traag'), { name: 'TimeoutError' })), 6000))])
     .then(({ features = [] }) => add(features.map((f) => formatPlace(f.properties, typedNumber))));
   const res = await Promise.allSettled([vlaanderen, photon]);
   for (const r of res) if (r.status === 'rejected' && r.reason?.name !== 'AbortError' && r.reason?.name !== 'TimeoutError') console.warn('Suggesties mislukt', r.reason);
@@ -509,7 +520,7 @@ function attachAc(ta, ul, onEnter) {
       acShow();
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (ac.active >= 0) acPick(ac.active); else acClose();
+      if (ac.active >= 0) acPick(ac.active); else { ac.ctrl?.abort(); ac.loading = false; acClose(); onEnter?.(); }
     } else if (e.key === 'Escape') {
       e.preventDefault(); e.stopPropagation(); acClose();
     }
