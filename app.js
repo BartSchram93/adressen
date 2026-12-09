@@ -413,7 +413,7 @@ function openSettings(msg = '') {
   // Een bewaard token kan hier niet overschreven worden, tenzij GitHub het weigert (verlopen/ingetrokken).
   const canSetToken = tokenEditable();
   $('#tokenSection').hidden = !canSetToken;
-  $('#saveSettingsBtn').hidden = !canSetToken;
+  $('#saveSettingsRow').hidden = !canSetToken;
   $('#tokenStatus').textContent = !token() ? 'Nog geen GitHub-token ingesteld.'
     : state.tokenInvalid ? '⚠ GitHub weigert het bewaarde token (verlopen of ingetrokken). Plak een nieuw token.'
     : '✓ GitHub-token is ingesteld. Bewerken kan op elk toestel met het wachtwoord.';

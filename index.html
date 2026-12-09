@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#1f4e5f">
 <title>Adressen</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📍</text></svg>">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 
@@ -73,10 +73,9 @@
       <label>Repo<input name="repo" placeholder="gebruiker/repo"></label>
     </div>
     <p id="settingsMsg" class="error" role="alert"></p>
-    <div class="row">
+    <div class="row" id="saveSettingsRow">
       <span class="spacer"></span>
-      <button type="button" data-close>Sluit</button>
-      <button type="submit" class="primary" id="saveSettingsBtn">Bewaar</button>
+      <button type="submit" class="primary" id="saveSettingsBtn">Bewaar token</button>
     </div>
     <hr>
     <h3>Wachtwoord wijzigen</h3>
@@ -84,12 +83,16 @@
     <label>Herhaal<input name="newPw2" type="password" autocomplete="new-password" minlength="8"></label>
     <div class="row"><span class="spacer"></span><button type="button" id="changePwBtn">Wijzig wachtwoord</button></div>
     <hr>
-    <div class="row"><button type="button" id="lockBtn" class="danger">Vergrendel &amp; vergeet op dit toestel</button></div>
+    <div class="row">
+      <button type="button" id="lockBtn" class="danger">Vergrendel &amp; vergeet op dit toestel</button>
+      <span class="spacer"></span>
+      <button type="button" data-close>Sluit</button>
+    </div>
   </form>
 </dialog>
 
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
