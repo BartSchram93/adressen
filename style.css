@@ -227,3 +227,36 @@ input.invalid { border-color: var(--danger); }
 .contact-actions { display: grid; gap: .5rem; margin-bottom: .75rem; }
 .contact-actions .btn { justify-content: center; padding: .8rem 1rem; font-size: 1.05rem; }
 a.btn.wa { background: #25d366; border-color: #25d366; color: #06230f; }
+
+/* Personen: één kaartje per persoon */
+.people { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .5rem; }
+.person {
+  display: grid; gap: .1rem; align-content: start; min-width: 9.5rem; flex: 0 1 auto;
+  padding: .45rem .65rem; border: 1px solid var(--line); border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--card));
+}
+.person-name { margin: 0; font-weight: 650; font-size: .92rem; }
+.person-line { font-size: .86rem; text-align: left; white-space: nowrap; }
+.person-phone { border: 0; background: transparent; padding: .05rem 0; color: var(--link); cursor: pointer; font: inherit; font-size: .86rem; }
+.person .bday { color: var(--muted); }
+.person .bday.today { color: var(--accent); font-weight: 650; }
+.person .phone-warn { font-size: .75rem; }
+.person-row {
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) auto; gap: .35rem;
+  padding: .5rem; margin-bottom: .45rem; border: 1px solid var(--line); border-radius: 10px;
+}
+.person-row .pr-naam { grid-column: span 3; }
+.person-row .pr-nr { grid-column: span 3; }
+.person-row .pr-dag { grid-column: span 2; }
+.person-row .pr-maand { grid-column: span 2; }
+.person-row .pr-jaar { grid-column: span 2; }
+.person-row select, .person-row input { padding: .55rem .45rem; min-width: 0; }
+.person-row .ph-del { grid-row: 1; grid-column: 7; }
+@media (max-width: 420px) {
+  .person-row .pr-naam { grid-column: span 6; }
+  .person-row .pr-nr { grid-column: span 6; grid-row: 2; }
+  .person-row .pr-dag, .person-row .pr-maand, .person-row .pr-jaar { grid-row: 3; }
+  .person-row .pr-dag { grid-column: 1 / 3; }
+  .person-row .pr-maand { grid-column: 3 / 6; }
+  .person-row .pr-jaar { grid-column: 6 / 8; }
+}

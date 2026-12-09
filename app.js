@@ -34,7 +34,8 @@ async function deriveKey(password, saltB64, iter) {
     { name: 'PBKDF2', hash: 'SHA-256', salt: fromB64(saltB64), iterations: iter },
     base, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
 }
-// Inhoud: { entries: [{id,naam,adres,telefoons:[{naam,nummer}],verjaardagen:[{naam,dag,maand,jaar?}]}],
+// Inhoud: { entries: [{id,naam,adres,personen:[{naam,nummer?,dag?,maand?,jaar?}],
+//           telefoons/verjaardagen: afgeleid uit personen, voor oudere app-versies}],
 //           plaatsen?: {home,work}, ritten?: [...], token?: "..." }
 // Velden die deze site niet kent, blijven bij opslaan ongemoeid (de Android-app gebruikt hetzelfde bestand).
 async function decryptPayload(file, key) {
@@ -210,7 +211,7 @@ function search(entries, query) {
   if (!qs.length) return entries.map((e) => ({ e, score: 0 }));
   const out = [];
   for (const e of entries) {
-    const nameW = words([e.naam, ...(e.telefoons || []).map((t) => t.naam || ''), ...(e.verjaardagen || []).map((v) => v.naam || '')].join(' ')), addrW = words(e.adres);
+    const nameW = words([e.naam, ...personenOf(e).map((p) => p.naam)].join(' ')), addrW = words(e.adres);
     let total = 0;
     for (const q of qs) {
       let best = 0;
@@ -256,23 +257,8 @@ function render() {
     link.innerHTML = PIN;
     link.append(el('span', {}, e.adres));
     const main = el('div', { class: 'item-main' }, el('p', { class: 'item-name' }, e.naam), link);
-    const phones = (e.telefoons || []).filter((t) => t.nummer);
-    if (phones.length) {
-      main.append(el('div', { class: 'item-phones' }, ...phones.map((t) => el('button', {
-        type: 'button', class: 'phone', title: `${t.naam || t.nummer} bellen`,
-        onclick: () => callNumber(t),
-      }, el('span', { class: 'phone-name' }, t.naam || 'Gsm'), el('span', { class: 'phone-nr' }, '📞 ' + normPhone(t.nummer)),
-        ...(phoneIssue(t.nummer) ? [el('span', { class: 'phone-warn' }, '⚠ ' + phoneIssue(t.nummer))] : [])))));
-    }
-    const bdays = validBdays(e);
-    if (bdays.length) {
-      main.append(el('div', { class: 'item-bdays' }, ...bdays.map((v) => {
-        const nb = nextBirthday(v);
-        return nb.days === 0
-          ? el('span', { class: 'bday today' }, `🎉 ${v.naam || e.naam} is vandaag jarig${nb.age ? ` (${nb.age})` : ''}!`)
-          : el('span', { class: 'bday' }, `🎂 ${v.naam ? v.naam + ' · ' : ''}${bdayText(v)}${nb.age ? ` (wordt ${nb.age})` : ''}`);
-      })));
-    }
+    const people = personenOf(e);
+    if (people.length) main.append(el('div', { class: 'people' }, ...people.map(personCard)));
     return el('li', { class: 'item' }, main,
       el('button', { class: 'edit-btn', title: 'Wijzig', 'aria-label': `Wijzig ${e.naam}`, onclick: () => openEdit(e) }, '✎'));
   }));
@@ -281,13 +267,57 @@ function render() {
   renderUpcoming(query);
 }
 
+/* ---------- personen ---------- */
+// Per adres een lijst personen { naam, nummer?, dag?, maand?, jaar? }. Oudere data heeft nog
+// losse telefoons[] en verjaardagen[]: die worden gekoppeld op (voor)naam.
+const fold = (x) => (x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const firstWord = (x) => fold(x).split(/\s+/)[0] || '';
+function derivePersonen(e) {
+  const ps = (e.telefoons || []).filter((t) => t.nummer)
+    .map((t) => ({ naam: (t.naam || '').trim() || 'Gsm', nummer: normPhone(t.nummer) }));
+  for (const v of (e.verjaardagen || []).filter(validBday)) {
+    const vn = (v.naam || '').trim() || e.naam;
+    const keys = [fold(vn), firstWord(vn)];
+    const p = ps.find((x) => x.dag == null && [fold(x.naam), firstWord(x.naam)].some((k) => k && keys.includes(k)));
+    const b = { dag: v.dag, maand: v.maand, ...(v.jaar ? { jaar: v.jaar } : {}) };
+    if (p) Object.assign(p, b); else ps.push({ naam: vn, ...b });
+  }
+  return ps;
+}
+const personenOf = (e) => (Array.isArray(e.personen) ? e.personen : derivePersonen(e));
+// Zet personen op een entry en leidt telefoons/verjaardagen af (voor oudere app-versies).
+function withPersonen(e, personen) {
+  return {
+    ...e, personen,
+    telefoons: personen.filter((p) => p.nummer).map((p) => ({ naam: p.naam, nummer: p.nummer })),
+    verjaardagen: personen.filter(validBday).map((p) => ({ naam: p.naam, dag: p.dag, maand: p.maand, ...(p.jaar ? { jaar: p.jaar } : {}) })),
+  };
+}
+
+function personCard(p) {
+  const card = el('div', { class: 'person' }, el('p', { class: 'person-name' }, p.naam));
+  if (p.nummer) {
+    const issue = phoneIssue(p.nummer);
+    card.append(el('button', { type: 'button', class: 'person-line person-phone', title: `${p.naam} bellen of WhatsApp`,
+      onclick: () => callNumber(p) }, '📞 ' + normPhone(p.nummer)));
+    if (issue) card.append(el('span', { class: 'phone-warn' }, '⚠ ' + issue));
+  }
+  if (validBday(p)) {
+    const nb = nextBirthday(p);
+    card.append(nb.days === 0
+      ? el('span', { class: 'person-line bday today' }, `🎉 Vandaag jarig${nb.age ? ` (${nb.age})` : ''}!`)
+      : el('span', { class: 'person-line bday' }, `🎂 ${bdayText(p)}${nb.age ? ` (wordt ${nb.age})` : ''}`));
+  }
+  return card;
+}
+
 /* ---------- verjaardagen ---------- */
 // Per persoon { naam, dag, maand, jaar? }: zonder jaar = enkel de verjaardag, met jaar = geboortedatum.
 const MAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
 const isLeap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
 const daysInMonth = (m, y) => new Date(y ?? 2000, m, 0).getDate(); // zonder jaar: 29 februari toegestaan
 const validBday = (v) => v && v.dag >= 1 && v.maand >= 1 && v.maand <= 12 && v.dag <= daysInMonth(v.maand, v.jaar);
-const validBdays = (e) => (e.verjaardagen || []).filter(validBday);
+const validBdays = (e) => personenOf(e).filter(validBday);
 const bdayText = (v) => `${v.dag} ${MAANDEN[v.maand - 1]}${v.jaar ? ' ' + v.jaar : ''}`;
 
 function nextBirthday(v, now = new Date()) {
@@ -302,7 +332,7 @@ function renderUpcoming(query) {
   const box = $('#upcoming');
   const soon = [];
   for (const e of state.entries) {
-    for (const v of validBdays(e)) {
+    for (const v of validBdays(e)) { // v = persoon met verjaardag
       const nb = nextBirthday(v);
       if (nb.days <= 14) soon.push({ e, v, ...nb });
     }
@@ -499,10 +529,8 @@ function openEdit(entry) {
   $('#editTitle').textContent = entry ? 'Adres wijzigen' : 'Adres toevoegen';
   f.naam.value = entry ? entry.naam : '';
   f.adres.value = entry ? entry.adres : '';
-  $('#phones').replaceChildren();
-  for (const t of (entry && entry.telefoons) || []) addPhoneRow(t);
-  $('#bdays').replaceChildren();
-  for (const v of (entry && entry.verjaardagen) || []) addBdayRow(v);
+  $('#people').replaceChildren();
+  for (const p of entry ? personenOf(entry) : []) addPersonRow(p);
   $('#deleteBtn').hidden = !entry;
   $('#editMsg').textContent = '';
   acClose();
@@ -510,60 +538,54 @@ function openEdit(entry) {
   if (!entry) f.naam.focus();
 }
 
-function addPhoneRow(t = {}) {
-  const row = el('div', { class: 'phone-row' },
-    el('input', { class: 'ph-naam', placeholder: 'Naam', 'aria-label': 'Naam bij gsm-nummer' }),
-    el('input', { class: 'ph-nr', type: 'tel', inputmode: 'tel', placeholder: '+32470123456', 'aria-label': 'Gsm-nummer' }),
-    el('button', { type: 'button', class: 'ph-del', title: 'Verwijder nummer', 'aria-label': 'Verwijder nummer',
-      onclick: () => row.remove() }, '×'));
-  row.querySelector('.ph-naam').value = t.naam || '';
-  row.querySelector('.ph-nr').value = t.nummer ? normPhone(t.nummer) : '';
-  const warn = el('p', { class: 'phone-warn ph-warn' });
-  row.append(warn);
-  const check = () => {
-    const inp = row.querySelector('.ph-nr');
-    const issue = inp.value.trim() ? phoneIssue(inp.value) : '';
-    warn.textContent = issue ? '⚠ ' + issue : '';
-    inp.classList.toggle('invalid', !!issue);
-  };
-  row.querySelector('.ph-nr').addEventListener('blur', (e) => { if (e.target.value.trim()) e.target.value = normPhone(e.target.value); check(); });
-  row.querySelector('.ph-nr').addEventListener('input', () => { if (row.querySelector('.ph-nr').classList.contains('invalid')) check(); });
-  check();
-  $('#phones').append(row);
-  return row;
-}
-$('#addPhoneBtn').addEventListener('click', () => addPhoneRow().querySelector('.ph-naam').focus());
-
-function addBdayRow(v = {}) {
-  const dag = el('select', { class: 'bd-dag', 'aria-label': 'Dag' }, el('option', { value: '' }, 'dag'),
+function addPersonRow(p = {}) {
+  const naam = el('input', { class: 'pr-naam', placeholder: 'Naam', 'aria-label': 'Naam' });
+  const nr = el('input', { class: 'pr-nr', type: 'tel', inputmode: 'tel', placeholder: 'Gsm (optioneel)', 'aria-label': 'Gsm-nummer (optioneel)' });
+  const dag = el('select', { class: 'pr-dag', 'aria-label': 'Verjaardag: dag' }, el('option', { value: '' }, 'dag'),
     ...Array.from({ length: 31 }, (_, i) => el('option', { value: String(i + 1) }, String(i + 1))));
-  const maand = el('select', { class: 'bd-maand', 'aria-label': 'Maand' }, el('option', { value: '' }, 'maand'),
+  const maand = el('select', { class: 'pr-maand', 'aria-label': 'Verjaardag: maand' }, el('option', { value: '' }, 'maand'),
     ...MAANDEN.map((m, i) => el('option', { value: String(i + 1) }, m)));
-  const jaar = el('input', { class: 'bd-jaar', type: 'number', inputmode: 'numeric', min: '1900', max: String(new Date().getFullYear()),
+  const jaar = el('input', { class: 'pr-jaar', type: 'number', inputmode: 'numeric', min: '1900', max: String(new Date().getFullYear()),
     placeholder: 'jaar?', 'aria-label': 'Geboortejaar (optioneel)', title: 'Geboortejaar (optioneel). Leeg laten als je enkel de verjaardag kent.' });
-  const naam = el('input', { class: 'bd-naam', placeholder: 'Naam', 'aria-label': 'Naam van de jarige' });
   const warn = el('p', { class: 'phone-warn ph-warn' });
-  const row = el('div', { class: 'bday-row' }, naam, dag, maand, jaar,
-    el('button', { type: 'button', class: 'ph-del', title: 'Verwijder verjaardag', 'aria-label': 'Verwijder verjaardag', onclick: () => row.remove() }, '×'), warn);
-  naam.value = v.naam || ''; dag.value = v.dag ? String(v.dag) : ''; maand.value = v.maand ? String(v.maand) : ''; jaar.value = v.jaar || '';
-  const check = () => { const r = readBday(row); warn.textContent = r.error ? '⚠ ' + r.error : ''; };
+  const row = el('div', { class: 'person-row' }, naam, nr,
+    el('button', { type: 'button', class: 'ph-del', title: 'Verwijder persoon', 'aria-label': 'Verwijder persoon', onclick: () => row.remove() }, '×'),
+    dag, maand, jaar, warn);
+  naam.value = p.naam || ''; nr.value = p.nummer ? normPhone(p.nummer) : '';
+  dag.value = p.dag ? String(p.dag) : ''; maand.value = p.maand ? String(p.maand) : ''; jaar.value = p.jaar || '';
+  const check = () => {
+    const r = readPerson(row);
+    const issue = nr.value.trim() ? phoneIssue(nr.value) : '';
+    nr.classList.toggle('invalid', !!issue);
+    warn.textContent = r.error ? '⚠ ' + r.error : issue ? '⚠ ' + issue : '';
+  };
+  nr.addEventListener('blur', () => { if (nr.value.trim()) nr.value = normPhone(nr.value); check(); });
+  nr.addEventListener('input', () => { if (nr.classList.contains('invalid')) check(); });
   for (const x of [dag, maand, jaar]) x.addEventListener('change', check);
-  $('#bdays').append(row);
+  if (p.nummer) check();
+  $('#people').append(row);
   return row;
 }
-// Leest een rij: { value } (of null als de rij leeg is) of { error }
-function readBday(row) {
-  const naam = row.querySelector('.bd-naam').value.trim();
-  const dag = +row.querySelector('.bd-dag').value, maand = +row.querySelector('.bd-maand').value;
-  const jaarTxt = row.querySelector('.bd-jaar').value.trim();
-  if (!dag && !maand && !jaarTxt) return { value: null };
-  if (!dag || !maand) return { error: 'kies een dag én een maand' };
-  const jaar = jaarTxt ? +jaarTxt : undefined;
-  if (jaar !== undefined && (!Number.isInteger(jaar) || jaar < 1900 || jaar > new Date().getFullYear())) return { error: 'ongeldig jaar' };
-  if (dag > daysInMonth(maand, jaar)) return { error: `${MAANDEN[maand - 1]}${jaar ? ' ' + jaar : ''} heeft geen ${dag} dagen` };
-  return { value: jaar ? { naam, dag, maand, jaar } : { naam, dag, maand } };
+// Leest een rij: { value } (null als de rij leeg is) of { error }
+function readPerson(row) {
+  const naam = row.querySelector('.pr-naam').value.trim();
+  const nrTxt = row.querySelector('.pr-nr').value.trim();
+  const dag = +row.querySelector('.pr-dag').value, maand = +row.querySelector('.pr-maand').value;
+  const jaarTxt = row.querySelector('.pr-jaar').value.trim();
+  if (!naam && !nrTxt && !dag && !maand && !jaarTxt) return { value: null };
+  if (!naam) return { error: 'geef elke persoon een naam' };
+  const p = { naam };
+  if (nrTxt) p.nummer = normPhone(nrTxt);
+  if (dag || maand || jaarTxt) {
+    if (!dag || !maand) return { error: 'kies voor de verjaardag een dag én een maand' };
+    const jaar = jaarTxt ? +jaarTxt : undefined;
+    if (jaar !== undefined && (!Number.isInteger(jaar) || jaar < 1900 || jaar > new Date().getFullYear())) return { error: 'ongeldig geboortejaar' };
+    if (dag > daysInMonth(maand, jaar)) return { error: maand === 2 && dag === 29 ? `${jaar} is geen schrikkeljaar` : `${MAANDEN[maand - 1]} heeft geen ${dag} dagen` };
+    Object.assign(p, { dag, maand }, jaar ? { jaar } : {});
+  }
+  return { value: p };
 }
-$('#addBdayBtn').addEventListener('click', () => addBdayRow().querySelector('.bd-naam').focus());
+$('#addPersonBtn').addEventListener('click', () => addPersonRow().querySelector('.pr-naam').focus());
 
 // Knop toont "Bezig…" tijdens fn(). De oorspronkelijke tekst wordt één keer onthouden,
 // en een tweede klik terwijl de knop bezig is, doet niets.
@@ -580,14 +602,11 @@ async function busy(btn, fn, msgEl) {
 $('#editForm').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const f = ev.target;
-  const telefoons = [...$('#phones').querySelectorAll('.phone-row')]
-    .map((r) => ({ naam: r.querySelector('.ph-naam').value.trim(), nummer: normPhone(r.querySelector('.ph-nr').value) }))
-    .filter((t) => t.nummer);
-  const bdRows = [...$('#bdays').querySelectorAll('.bday-row')].map(readBday);
-  const bdErr = bdRows.find((r) => r.error);
-  if (bdErr) { $('#editMsg').textContent = 'Verjaardag: ' + bdErr.error + '.'; return; }
-  const verjaardagen = bdRows.map((r) => r.value).filter(Boolean);
-  const item = { naam: f.naam.value.trim(), adres: f.adres.value.trim().replace(/\s*\n\s*/g, ', '), telefoons, verjaardagen };
+  const rows = [...$('#people').querySelectorAll('.person-row')].map(readPerson);
+  const err = rows.find((r) => r.error);
+  if (err) { $('#editMsg').textContent = 'Personen: ' + err.error + '.'; return; }
+  const item = withPersonen({ naam: f.naam.value.trim(), adres: f.adres.value.trim().replace(/\s*\n\s*/g, ', ') },
+    rows.map((r) => r.value).filter(Boolean));
   if (!item.naam || !item.adres) return;
   const id = state.editingId;
   const ok = await busy($('#saveBtn'), () => persist((list) => {
@@ -892,15 +911,17 @@ $('#ritStopEdit').addEventListener('click', () => { setEditRit(null); rit = []; 
 $('#ritSave').addEventListener('click', saveCurrentRit);
 $('#ritGo').addEventListener('click', startRit);
 
-// Zet nummers die nog niet in het vaste formaat staan eenmalig om en bewaart dat meteen.
-async function migratePhones() {
-  const needs = (list) => list.some((e) => (e.telefoons || []).some((t) => t.nummer && normPhone(t.nummer) !== t.nummer));
-  if (!token() || state.tokenInvalid || !needs(state.entries)) return;
+// Eenmalig: zet losse telefoons/verjaardagen om naar personen (en nummers naar één formaat), en bewaar meteen.
+function needsMigration(e) {
+  if (!Array.isArray(e.personen)) return true;
+  return e.personen.some((p) => p.nummer && normPhone(p.nummer) !== p.nummer);
+}
+const migrateEntry = (e) => withPersonen(e, personenOf(e).map((p) => (p.nummer ? { ...p, nummer: normPhone(p.nummer) } : p)));
+async function migrateData() {
+  if (!token() || state.tokenInvalid || !state.entries.some(needsMigration)) return;
   try {
-    await persist((list) => list.map((e) => (e.telefoons ? { ...e, telefoons: e.telefoons.map((t) => ({ ...t, nummer: normPhone(t.nummer) })) } : e)),
-      'Zet gsm-nummers om naar één formaat');
-    toast('Gsm-nummers omgezet naar één formaat ✓');
-  } catch (e) { console.warn('Omzetten van nummers mislukt', e); }
+    await persist((list) => list.map((e) => (needsMigration(e) ? migrateEntry(e) : e)), 'Zet telefoons en verjaardagen om naar personen');
+  } catch (e) { console.warn('Omzetten naar personen mislukt', e); }
 }
 
 /* ---------- opstart ---------- */
@@ -909,7 +930,7 @@ function showApp() {
   $('#app').hidden = false;
   render();
   $('#q').focus();
-  refreshFromApi().then(migratePhones);
+  refreshFromApi().then(migrateData);
 }
 
 $('#unlockForm').addEventListener('submit', async (ev) => {
