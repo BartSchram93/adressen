@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#1f4e5f">
 <title>Adressen</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📍</text></svg>">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 
@@ -64,15 +64,17 @@
 <dialog id="settingsDlg">
   <form id="settingsForm" method="dialog">
     <h2>Instellingen</h2>
-    <p class="muted small">Om te kunnen toevoegen of wijzigen heeft deze site een GitHub-token nodig met
-      schrijfrechten (<em>Contents: Read and write</em>) op deze repo. Het token blijft enkel op dit toestel.</p>
+    <p class="muted small">Om te kunnen opslaan heeft de site één keer een GitHub-token nodig
+      (<em>Contents: Read and write</em> op deze repo). Het wordt versleuteld met je wachtwoord in de lijst bewaard,
+      zodat daarna op elk toestel het wachtwoord volstaat.</p>
+    <p id="tokenStatus" class="small"></p>
     <label>GitHub-token<input name="token" type="password" autocomplete="off" placeholder="github_pat_…"></label>
     <label>Repo<input name="repo" placeholder="gebruiker/repo"></label>
     <p id="settingsMsg" class="error" role="alert"></p>
     <div class="row">
       <span class="spacer"></span>
       <button type="button" data-close>Sluit</button>
-      <button type="submit" class="primary">Bewaar</button>
+      <button type="submit" class="primary" id="saveSettingsBtn">Bewaar</button>
     </div>
     <hr>
     <h3>Wachtwoord wijzigen</h3>
@@ -86,6 +88,6 @@
 
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

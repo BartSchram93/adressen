@@ -4,14 +4,15 @@
 // Wijzigingen worden via de GitHub API teruggeschreven naar de repo.
 
 const FILE = 'data.enc.json';
-const LS = { key: 'adr.key', token: 'adr.token', repo: 'adr.repo' };
+const LS = { key: 'adr.key', legacyToken: 'adr.token', repo: 'adr.repo' };
 const ITER = 600000;
 
 const $ = (s) => document.querySelector(s);
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-const state = { file: null, key: null, entries: [], editingId: null };
+// token: GitHub-token, versleuteld mee bewaard in de lijst zelf
+const state = { file: null, key: null, entries: [], token: '', editingId: null };
 
 /* ---------- base64 ---------- */
 function toB64(u8) {
@@ -33,14 +34,20 @@ async function deriveKey(password, saltB64, iter) {
     { name: 'PBKDF2', hash: 'SHA-256', salt: fromB64(saltB64), iterations: iter },
     base, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
 }
-async function decryptFile(file, key) {
+// Inhoud: { entries: [...], token?: "github_pat_..." }
+async function decryptPayload(file, key) {
   const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(file.iv) }, key, fromB64(file.ct));
-  return JSON.parse(dec.decode(pt)).entries || [];
+  const p = JSON.parse(dec.decode(pt));
+  return { entries: p.entries || [], token: p.token || '' };
 }
-async function encryptEntries(entries, key, saltB64, iter) {
+async function encryptPayload(payload, key, saltB64, iter) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify({ entries }))));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(payload))));
   return { v: 1, kdf: 'PBKDF2-SHA256', iter, salt: saltB64, iv: toB64(iv), ct: toB64(ct) };
+}
+function applyPayload(p) {
+  state.entries = p.entries;
+  state.token = p.token || localStorage.getItem(LS.legacyToken) || '';
 }
 async function rememberKey(key, salt) {
   const raw = new Uint8Array(await crypto.subtle.exportKey('raw', key));
@@ -62,7 +69,7 @@ function repoName() {
   const first = location.pathname.split('/').filter(Boolean)[0];
   return m && first ? `${m[1]}/${first}` : '';
 }
-const token = () => localStorage.getItem(LS.token) || '';
+const token = () => state.token;
 
 async function gh(path, opts = {}) {
   const res = await fetch(`https://api.github.com/repos/${repoName()}/contents/${path}`, {
@@ -71,9 +78,9 @@ async function gh(path, opts = {}) {
     headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token()}`, ...(opts.headers || {}) },
   });
   if (!res.ok) {
-    const msg = res.status === 401 ? 'GitHub-token ongeldig of verlopen.'
+    const msg = res.status === 401 ? 'GitHub-token ongeldig of verlopen. Plak een nieuw token bij ⚙ Instellingen.'
       : res.status === 403 ? 'Token heeft geen schrijfrechten op deze repo.'
-      : res.status === 404 ? `Repo of bestand niet gevonden (${repoName()}).`
+      : res.status === 404 ? `Repo of bestand niet gevonden (${repoName()}), of het token heeft geen toegang.`
       : res.status === 409 || res.status === 422 ? 'Het bestand is intussen gewijzigd. Probeer opnieuw.'
       : `GitHub-fout ${res.status}.`;
     const err = new Error(msg); err.status = res.status; throw err;
@@ -86,36 +93,56 @@ async function fetchRemote() {
 }
 
 async function loadFile() {
-  if (token() && repoName()) {
-    try { return (await fetchRemote()).file; } catch (e) { console.warn('API-laden mislukt, val terug op site', e); }
-  }
   const res = await fetch(`${FILE}?t=${Date.now()}`, { cache: 'no-store' });
   if (!res.ok) throw new Error('Kon de adressenlijst niet laden.');
   return res.json();
 }
 
+// GitHub Pages kan enkele minuten achterlopen: haal na ontgrendelen de nieuwste versie via de API.
+async function refreshFromApi() {
+  if (!token() || !repoName()) return;
+  try {
+    const { file } = await fetchRemote();
+    if (file.ct === state.file.ct) return;
+    if (file.salt !== state.file.salt) return; // wachtwoord elders gewijzigd: volgende keer opnieuw ontgrendelen
+    applyPayload(await decryptPayload(file, state.key));
+    state.file = file;
+    render();
+  } catch (e) { console.warn('Verversen via API mislukt', e); }
+}
+
 // Haalt de nieuwste versie op, past de wijziging toe en schrijft terug.
-async function persist(mutate, message, newKey) {
-  if (!token() || !repoName()) {
-    openSettings('Stel eerst een GitHub-token in om te kunnen opslaan.');
-    throw new Error('Geen GitHub-token ingesteld.');
+// opts.newKey: nieuw wachtwoord; opts.newToken: nieuw GitHub-token om mee te bewaren.
+async function persist(mutate, message, opts = {}) {
+  if (!repoName()) {
+    openSettings('Vul de repo in (gebruiker/repo).');
+    throw new Error('Repo onbekend.');
   }
+  if (!opts.newToken && !token()) {
+    openSettings('Nog geen GitHub-token ingesteld. Plak het hier één keer; daarna volstaat het wachtwoord op elk toestel.');
+    throw new Error('Nog geen GitHub-token ingesteld.');
+  }
+  const prevToken = state.token;
+  if (opts.newToken) state.token = opts.newToken;
   let lastErr;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const { file, sha } = await fetchRemote();
-      const entries = mutate(await decryptFile(file, state.key));
-      const target = newKey || { key: state.key, salt: file.salt, iter: file.iter };
-      const out = await encryptEntries(entries, target.key, target.salt, target.iter);
+      const remote = await decryptPayload(file, state.key);
+      const payload = { entries: mutate(remote.entries), token: opts.newToken || remote.token || state.token };
+      const target = opts.newKey || { key: state.key, salt: file.salt, iter: file.iter };
+      const out = await encryptPayload(payload, target.key, target.salt, target.iter);
       await gh(FILE, {
         method: 'PUT',
         body: JSON.stringify({ message, sha, content: btoa(JSON.stringify(out, null, 1) + '\n') }),
       });
       state.file = out;
-      state.entries = entries;
-      if (newKey) {
-        state.key = newKey.key;
-        if (localStorage.getItem(LS.key)) await rememberKey(newKey.key, newKey.salt);
+      state.entries = payload.entries;
+      state.token = payload.token;
+      localStorage.removeItem(LS.legacyToken);
+      if (opts.newKey) {
+        state.key = opts.newKey.key;
+        if (localStorage.getItem(LS.key)) await rememberKey(opts.newKey.key, opts.newKey.salt);
       }
       render();
       return;
@@ -124,6 +151,7 @@ async function persist(mutate, message, newKey) {
       if (e.status !== 409 && e.status !== 422) break;
     }
   }
+  state.token = prevToken;
   throw lastErr;
 }
 
@@ -376,21 +404,28 @@ $('#deleteBtn').addEventListener('click', async () => {
 
 function openSettings(msg = '') {
   const f = $('#settingsForm');
-  f.token.value = token();
+  f.token.value = '';
   f.repo.value = repoName();
+  $('#tokenStatus').textContent = token()
+    ? '✓ Er is een token ingesteld. Alleen invullen als je het wilt vervangen (bv. als het verlopen is).'
+    : 'Nog geen token ingesteld.';
   f.newPw.value = f.newPw2.value = '';
   $('#settingsMsg').textContent = msg;
   if (!$('#settingsDlg').open) $('#settingsDlg').showModal();
 }
 
-$('#settingsForm').addEventListener('submit', (ev) => {
+$('#settingsForm').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const f = ev.target;
   const t = f.token.value.trim(), r = f.repo.value.trim();
-  t ? localStorage.setItem(LS.token, t) : localStorage.removeItem(LS.token);
   r ? localStorage.setItem(LS.repo, r) : localStorage.removeItem(LS.repo);
+  if (t && t !== token()) {
+    const ok = await busy(ev.submitter || $('#saveSettingsBtn'),
+      () => persist((list) => list, 'Bewaar GitHub-token (versleuteld)', { newToken: t }), $('#settingsMsg'));
+    if (!ok) return;
+  }
   $('#settingsDlg').close();
-  toast('Instellingen bewaard');
+  toast(t ? 'Token versleuteld bewaard ✓' : 'Instellingen bewaard');
 });
 
 $('#changePwBtn').addEventListener('click', async () => {
@@ -401,13 +436,13 @@ $('#changePwBtn').addEventListener('click', async () => {
   const ok = await busy($('#changePwBtn'), async () => {
     const salt = toB64(crypto.getRandomValues(new Uint8Array(16)));
     const key = await deriveKey(f.newPw.value, salt, ITER);
-    await persist((list) => list, 'Wijzig wachtwoord', { key, salt, iter: ITER });
+    await persist((list) => list, 'Wijzig wachtwoord', { newKey: { key, salt, iter: ITER } });
   }, msg);
   if (ok) { $('#settingsDlg').close(); toast('Wachtwoord gewijzigd ✓'); }
 });
 
 $('#lockBtn').addEventListener('click', () => {
-  if (!confirm('Wachtwoord en GitHub-token van dit toestel wissen?')) return;
+  if (!confirm('Dit toestel vergrendelen? Je moet daarna opnieuw het wachtwoord ingeven.')) return;
   Object.values(LS).forEach((k) => localStorage.removeItem(k));
   location.reload();
 });
@@ -420,6 +455,7 @@ function showApp() {
   $('#app').hidden = false;
   render();
   $('#q').focus();
+  refreshFromApi();
 }
 
 $('#unlockForm').addEventListener('submit', async (ev) => {
@@ -429,7 +465,7 @@ $('#unlockForm').addEventListener('submit', async (ev) => {
   btn.disabled = true; btn.textContent = 'Bezig…';
   try {
     const key = await deriveKey($('#pw').value, state.file.salt, state.file.iter);
-    state.entries = await decryptFile(state.file, key);
+    applyPayload(await decryptPayload(state.file, key));
     state.key = key;
     if ($('#remember').checked) await rememberKey(key, state.file.salt);
     showApp();
@@ -462,7 +498,7 @@ document.addEventListener('keydown', (e) => {
   const key = await loadRememberedKey(state.file.salt);
   if (key) {
     try {
-      state.entries = await decryptFile(state.file, key);
+      applyPayload(await decryptPayload(state.file, key));
       state.key = key;
       return showApp();
     } catch { /* opgeslagen sleutel klopt niet meer */ }
