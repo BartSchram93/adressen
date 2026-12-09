@@ -218,3 +218,12 @@ input.invalid { border-color: var(--danger); }
 .up-chip { display: grid; text-align: left; gap: 0; padding: .4rem .7rem; border-radius: 10px; white-space: nowrap; line-height: 1.25; flex: none; }
 .up-chip small { font-size: .75rem; color: var(--muted); }
 .up-chip.today { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--card)); font-weight: 650; }
+
+/* Bellen of WhatsApp */
+.contact-dlg { width: min(100% - 1.5rem, 340px); }
+.contact-dlg h2 { margin-bottom: .15rem; }
+.contact-dlg #contactNr { margin: 0 0 1rem; }
+.contact-dlg #contactNr:empty { display: none; }
+.contact-actions { display: grid; gap: .5rem; margin-bottom: .75rem; }
+.contact-actions .btn { justify-content: center; padding: .8rem 1rem; font-size: 1.05rem; }
+a.btn.wa { background: #25d366; border-color: #25d366; color: #06230f; }

@@ -347,9 +347,14 @@ function phoneIssue(n) {
   return '';
 }
 
+// Tik op een nummer: kies tussen bellen en WhatsApp.
 function callNumber(t) {
-  if (!confirm(`${t.naam || normPhone(t.nummer)} bellen?`)) return;
-  location.href = 'tel:' + normPhone(t.nummer);
+  const nr = normPhone(t.nummer);
+  $('#contactTitle').textContent = t.naam || nr;
+  $('#contactNr').textContent = t.naam ? nr : '';
+  $('#contactCall').href = 'tel:' + nr;
+  $('#contactWa').href = 'https://wa.me/' + nr.replace(/\D/g, '');
+  $('#contactDlg').showModal();
 }
 
 function renderPlaces() {
@@ -955,3 +960,4 @@ document.addEventListener('keydown', (e) => {
   $('#lock').hidden = false;
   $('#pw').focus();
 })();
+for (const id of ['#contactCall', '#contactWa']) $(id).addEventListener('click', () => setTimeout(() => $('#contactDlg').close(), 300));
