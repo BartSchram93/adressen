@@ -175,3 +175,9 @@ select { font: inherit; color: inherit; width: 100%; padding: .6rem .7rem; borde
 .rit-result small { color: var(--muted); font-size: .82rem; }
 .rit-quick { margin-bottom: .75rem; flex-wrap: wrap; }
 .places .place { min-width: 0; }
+
+/* Waarschuwing bij een verkeerd aantal cijfers */
+.phone-warn { font-size: .78rem; color: var(--danger); }
+.ph-warn { grid-column: 1 / -1; margin: -.1rem 0 .1rem; min-height: 0; }
+.ph-warn:empty { display: none; }
+input.invalid { border-color: var(--danger); }

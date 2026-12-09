@@ -258,7 +258,8 @@ function render() {
       main.append(el('div', { class: 'item-phones' }, ...phones.map((t) => el('button', {
         type: 'button', class: 'phone', title: `${t.naam || t.nummer} bellen`,
         onclick: () => callNumber(t),
-      }, el('span', { class: 'phone-name' }, t.naam || 'Gsm'), el('span', { class: 'phone-nr' }, '📞 ' + normPhone(t.nummer))))));
+      }, el('span', { class: 'phone-name' }, t.naam || 'Gsm'), el('span', { class: 'phone-nr' }, '📞 ' + normPhone(t.nummer)),
+        ...(phoneIssue(t.nummer) ? [el('span', { class: 'phone-warn' }, '⚠ ' + phoneIssue(t.nummer))] : [])))));
     }
     if (e.notitie) main.append(el('p', { class: 'item-note' }, e.notitie));
     return el('li', { class: 'item' }, main,
@@ -277,6 +278,27 @@ function normPhone(n) {
   else if (s.startsWith('0')) s = '+32' + s.slice(1);
   if (s.startsWith('+320')) s = '+32' + s.slice(4); // +32 (0)499… → +32499…
   return s;
+}
+
+// Controleert het aantal cijfers na de landcode. Geeft '' of een waarschuwing terug.
+const PHONE_LEN = { '32': (rest) => (rest.startsWith('4') ? 9 : 8), '31': () => 9, '33': () => 9, '49': null, '44': () => 10, '352': null };
+function phoneIssue(n) {
+  const s = normPhone(n);
+  if (!s) return '';
+  if (!s.startsWith('+')) return 'landcode ontbreekt';
+  const digits = s.slice(1);
+  const cc = Object.keys(PHONE_LEN).sort((a, b) => b.length - a.length).find((c) => digits.startsWith(c));
+  const rule = cc && PHONE_LEN[cc];
+  if (rule) {
+    const rest = digits.slice(cc.length);
+    const want = rule(rest);
+    const diff = rest.length - want;
+    if (diff) return `${Math.abs(diff)} cijfer${Math.abs(diff) > 1 ? 's' : ''} te ${diff > 0 ? 'veel' : 'weinig'}`;
+    return '';
+  }
+  if (digits.length < 8) return 'te weinig cijfers';
+  if (digits.length > 15) return 'te veel cijfers';
+  return '';
 }
 
 function callNumber(t) {
@@ -444,7 +466,17 @@ function addPhoneRow(t = {}) {
       onclick: () => row.remove() }, '×'));
   row.querySelector('.ph-naam').value = t.naam || '';
   row.querySelector('.ph-nr').value = t.nummer ? normPhone(t.nummer) : '';
-  row.querySelector('.ph-nr').addEventListener('blur', (e) => { if (e.target.value.trim()) e.target.value = normPhone(e.target.value); });
+  const warn = el('p', { class: 'phone-warn ph-warn' });
+  row.append(warn);
+  const check = () => {
+    const inp = row.querySelector('.ph-nr');
+    const issue = inp.value.trim() ? phoneIssue(inp.value) : '';
+    warn.textContent = issue ? '⚠ ' + issue : '';
+    inp.classList.toggle('invalid', !!issue);
+  };
+  row.querySelector('.ph-nr').addEventListener('blur', (e) => { if (e.target.value.trim()) e.target.value = normPhone(e.target.value); check(); });
+  row.querySelector('.ph-nr').addEventListener('input', () => { if (row.querySelector('.ph-nr').classList.contains('invalid')) check(); });
+  check();
   $('#phones').append(row);
   return row;
 }
@@ -650,13 +682,24 @@ $('#ritStart').addEventListener('change', () => { localStorage.setItem(LS.rit + 
 $('#ritClear').addEventListener('click', () => { if (rit.length && confirm('Alle stops wissen?')) { rit = []; saveRit(); renderRit(); } });
 $('#ritGo').addEventListener('click', (e) => { if (!rit.length) e.preventDefault(); });
 
+// Zet nummers die nog niet in het vaste formaat staan eenmalig om en bewaart dat meteen.
+async function migratePhones() {
+  const needs = (list) => list.some((e) => (e.telefoons || []).some((t) => t.nummer && normPhone(t.nummer) !== t.nummer));
+  if (!token() || state.tokenInvalid || !needs(state.entries)) return;
+  try {
+    await persist((list) => list.map((e) => (e.telefoons ? { ...e, telefoons: e.telefoons.map((t) => ({ ...t, nummer: normPhone(t.nummer) })) } : e)),
+      'Zet gsm-nummers om naar één formaat');
+    toast('Gsm-nummers omgezet naar één formaat ✓');
+  } catch (e) { console.warn('Omzetten van nummers mislukt', e); }
+}
+
 /* ---------- opstart ---------- */
 function showApp() {
   $('#lock').hidden = true;
   $('#app').hidden = false;
   render();
   $('#q').focus();
-  refreshFromApi();
+  refreshFromApi().then(migratePhones);
 }
 
 $('#unlockForm').addEventListener('submit', async (ev) => {
