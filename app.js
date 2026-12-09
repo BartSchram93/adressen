@@ -257,13 +257,8 @@ function render() {
     link.innerHTML = PIN;
     link.append(el('span', {}, e.adres));
     const people = personenOf(e);
-    let main;
-    if (isSolo(e, people)) { // één persoon met dezelfde naam: die persoon is de kop van de kaart
-      main = el('div', { class: 'item-main' }, personRow(people[0], true), link);
-    } else {
-      main = el('div', { class: 'item-main' }, el('p', { class: 'item-name' }, naamVan(e)), link);
-      if (people.length) main.append(el('div', { class: 'people' }, ...people.map((p) => personRow(p, false))));
-    }
+    const main = el('div', { class: 'item-main' }, el('p', { class: 'item-name' }, naamVan(e)), link);
+    if (people.length) main.append(el('div', { class: 'people' }, ...people.map((p) => personRow(p, false))));
     return el('li', { class: 'item' }, main,
       el('button', { class: 'edit-btn', title: 'Wijzig', 'aria-label': `Wijzig ${naamVan(e)}`, onclick: () => openEdit(e) }, '✎'));
   }));
@@ -303,12 +298,6 @@ function withPersonen(e, personen) {
 
 const PHONE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>';
 const initialen = (naam) => naam.trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase();
-// Eén persoon wiens naam die van het adres is (of begint met die naam): niet twee keer tonen.
-function isSolo(e, people) {
-  if (people.length !== 1) return false;
-  const n = fold(e.naam), p = people[0].naam;
-  return !n || n === fold(p) || n === firstWord(p);
-}
 // Contactrij: initialen, naam, verjaardag (zonder leeftijd) en rechts een belknop.
 function personRow(p, isHead) {
   const info = el('div', { class: 'prow-info' }, el('p', { class: isHead ? 'item-name' : 'prow-name' }, p.naam));
