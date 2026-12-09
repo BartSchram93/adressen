@@ -608,11 +608,39 @@ try { rit = JSON.parse(localStorage.getItem(LS.rit) || '[]'); } catch { rit = []
 const saveRit = () => localStorage.setItem(LS.rit, JSON.stringify(rit));
 const PLACE_LABEL = { home: '🏠 Home', work: '💼 Work' };
 
-function ritUrl() {
+// origin: adres, "lat,lng", of '' (= huidige locatie; de Maps-app op Android houdt dan enkel de eerste stop)
+function ritUrl(origin) {
   const start = $('#ritStart').value;
-  const origin = start ? mapsQuery(state.plaatsen[start] || '') : ''; // leeg = huidige locatie
-  const segs = [origin, ...rit.map((s) => mapsQuery(s.adres))];
+  const from = origin ?? (start ? mapsQuery(state.plaatsen[start] || '') : '');
+  const segs = [from, ...rit.map((s) => mapsQuery(s.adres))];
   return 'https://www.google.com/maps/dir/' + segs.map(encodeURIComponent).join('/');
+}
+
+function currentPosition() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error('Locatie wordt niet ondersteund.'));
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve(`${p.coords.latitude.toFixed(6)},${p.coords.longitude.toFixed(6)}`),
+      (e) => reject(new Error(e.code === 1 ? 'Geen toestemming voor je locatie.' : 'Je locatie kon niet bepaald worden.')),
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 });
+  });
+}
+
+async function startRit(e) {
+  e.preventDefault();
+  if (!rit.length) return;
+  // Met een vast vertrekpunt of één stop volstaat de gewone link.
+  if ($('#ritStart').value || rit.length === 1) return void (location.href = ritUrl());
+  const btn = $('#ritGo');
+  const old = btn.textContent;
+  btn.textContent = 'Locatie bepalen…';
+  try {
+    location.href = ritUrl(await currentPosition());
+  } catch (err) {
+    $('#ritMsg').textContent = `${err.message} Kies Home of Work als vertrek, of sta locatie toe.`;
+  } finally {
+    btn.textContent = old;
+  }
 }
 
 function renderRit() {
@@ -680,7 +708,7 @@ $('#ritAddFree').addEventListener('click', addFreeStop);
 for (const k of ['home', 'work']) $(`#ritAdd_${k}`).addEventListener('click', () => addStop({ label: PLACE_LABEL[k], adres: state.plaatsen[k] }));
 $('#ritStart').addEventListener('change', () => { localStorage.setItem(LS.rit + '.start', $('#ritStart').value); renderRit(); });
 $('#ritClear').addEventListener('click', () => { if (rit.length && confirm('Alle stops wissen?')) { rit = []; saveRit(); renderRit(); } });
-$('#ritGo').addEventListener('click', (e) => { if (!rit.length) e.preventDefault(); });
+$('#ritGo').addEventListener('click', startRit);
 
 // Zet nummers die nog niet in het vaste formaat staan eenmalig om en bewaart dat meteen.
 async function migratePhones() {
