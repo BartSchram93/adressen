@@ -34,7 +34,8 @@ async function deriveKey(password, saltB64, iter) {
     { name: 'PBKDF2', hash: 'SHA-256', salt: fromB64(saltB64), iterations: iter },
     base, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
 }
-// Inhoud: { entries: [{id,naam,adres,notitie,telefoons:[{naam,nummer}]}], plaatsen?: {home,work}, token?: "..." }
+// Inhoud: { entries: [{id,naam,adres,telefoons:[{naam,nummer}],verjaardagen:[{naam,dag,maand,jaar?}]}],
+//           plaatsen?: {home,work}, ritten?: [...], token?: "..." }
 // Velden die deze site niet kent, blijven bij opslaan ongemoeid (de Android-app gebruikt hetzelfde bestand).
 async function decryptPayload(file, key) {
   const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(file.iv) }, key, fromB64(file.ct));
@@ -209,7 +210,7 @@ function search(entries, query) {
   if (!qs.length) return entries.map((e) => ({ e, score: 0 }));
   const out = [];
   for (const e of entries) {
-    const nameW = words([e.naam, ...(e.telefoons || []).map((t) => t.naam || '')].join(' ')), addrW = words(`${e.adres} ${e.notitie || ''}`);
+    const nameW = words([e.naam, ...(e.telefoons || []).map((t) => t.naam || ''), ...(e.verjaardagen || []).map((v) => v.naam || '')].join(' ')), addrW = words(e.adres);
     let total = 0;
     for (const q of qs) {
       let best = 0;
@@ -263,12 +264,57 @@ function render() {
       }, el('span', { class: 'phone-name' }, t.naam || 'Gsm'), el('span', { class: 'phone-nr' }, '📞 ' + normPhone(t.nummer)),
         ...(phoneIssue(t.nummer) ? [el('span', { class: 'phone-warn' }, '⚠ ' + phoneIssue(t.nummer))] : [])))));
     }
-    if (e.notitie) main.append(el('p', { class: 'item-note' }, e.notitie));
+    const bdays = validBdays(e);
+    if (bdays.length) {
+      main.append(el('div', { class: 'item-bdays' }, ...bdays.map((v) => {
+        const nb = nextBirthday(v);
+        return nb.days === 0
+          ? el('span', { class: 'bday today' }, `🎉 ${v.naam || e.naam} is vandaag jarig${nb.age ? ` (${nb.age})` : ''}!`)
+          : el('span', { class: 'bday' }, `🎂 ${v.naam ? v.naam + ' · ' : ''}${bdayText(v)}${nb.age ? ` (wordt ${nb.age})` : ''}`);
+      })));
+    }
     return el('li', { class: 'item' }, main,
       el('button', { class: 'edit-btn', title: 'Wijzig', 'aria-label': `Wijzig ${e.naam}`, onclick: () => openEdit(e) }, '✎'));
   }));
   $('#empty').hidden = results.length > 0;
   renderPlaces();
+  renderUpcoming(query);
+}
+
+/* ---------- verjaardagen ---------- */
+// Per persoon { naam, dag, maand, jaar? }: zonder jaar = enkel de verjaardag, met jaar = geboortedatum.
+const MAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+const isLeap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+const daysInMonth = (m, y) => new Date(y ?? 2000, m, 0).getDate(); // zonder jaar: 29 februari toegestaan
+const validBday = (v) => v && v.dag >= 1 && v.maand >= 1 && v.maand <= 12 && v.dag <= daysInMonth(v.maand, v.jaar);
+const validBdays = (e) => (e.verjaardagen || []).filter(validBday);
+const bdayText = (v) => `${v.dag} ${MAANDEN[v.maand - 1]}${v.jaar ? ' ' + v.jaar : ''}`;
+
+function nextBirthday(v, now = new Date()) {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const on = (y) => new Date(y, v.maand - 1, v.maand === 2 && v.dag === 29 && !isLeap(y) ? 28 : v.dag);
+  let d = on(today.getFullYear());
+  if (d < today) d = on(today.getFullYear() + 1);
+  return { date: d, days: Math.round((d - today) / 86400000), age: v.jaar ? d.getFullYear() - v.jaar : null };
+}
+
+function renderUpcoming(query) {
+  const box = $('#upcoming');
+  const soon = [];
+  for (const e of state.entries) {
+    for (const v of validBdays(e)) {
+      const nb = nextBirthday(v);
+      if (nb.days <= 14) soon.push({ e, v, ...nb });
+    }
+  }
+  soon.sort((a, b) => a.days - b.days || (a.v.naam || a.e.naam).localeCompare(b.v.naam || b.e.naam, 'nl'));
+  box.hidden = !soon.length || !!query.trim();
+  const when = (s) => s.days === 0 ? 'Vandaag' : s.days === 1 ? 'Morgen'
+    : s.date.toLocaleDateString('nl-BE', { weekday: 'short', day: 'numeric', month: 'short' });
+  $('#upcomingList').replaceChildren(...soon.map((s) => el('button', {
+    type: 'button', class: 'up-chip' + (s.days === 0 ? ' today' : ''), title: `Toon ${s.e.naam}`,
+    onclick: () => { $('#q').value = s.v.naam || s.e.naam; render(); },
+  }, el('small', {}, when(s)), el('span', {}, `${s.days === 0 ? '🎉' : '🎂'} ${s.v.naam || s.e.naam}${s.age ? ` (${s.days === 0 ? '' : 'wordt '}${s.age})` : ''}`))));
 }
 
 // Eén formaat voor alle nummers: geen spaties, 0032… → +32…, Belgisch 0… → +32…
@@ -448,9 +494,10 @@ function openEdit(entry) {
   $('#editTitle').textContent = entry ? 'Adres wijzigen' : 'Adres toevoegen';
   f.naam.value = entry ? entry.naam : '';
   f.adres.value = entry ? entry.adres : '';
-  f.notitie.value = entry ? entry.notitie || '' : '';
   $('#phones').replaceChildren();
   for (const t of (entry && entry.telefoons) || []) addPhoneRow(t);
+  $('#bdays').replaceChildren();
+  for (const v of (entry && entry.verjaardagen) || []) addBdayRow(v);
   $('#deleteBtn').hidden = !entry;
   $('#editMsg').textContent = '';
   acClose();
@@ -482,6 +529,37 @@ function addPhoneRow(t = {}) {
 }
 $('#addPhoneBtn').addEventListener('click', () => addPhoneRow().querySelector('.ph-naam').focus());
 
+function addBdayRow(v = {}) {
+  const dag = el('select', { class: 'bd-dag', 'aria-label': 'Dag' }, el('option', { value: '' }, 'dag'),
+    ...Array.from({ length: 31 }, (_, i) => el('option', { value: String(i + 1) }, String(i + 1))));
+  const maand = el('select', { class: 'bd-maand', 'aria-label': 'Maand' }, el('option', { value: '' }, 'maand'),
+    ...MAANDEN.map((m, i) => el('option', { value: String(i + 1) }, m)));
+  const jaar = el('input', { class: 'bd-jaar', type: 'number', inputmode: 'numeric', min: '1900', max: String(new Date().getFullYear()),
+    placeholder: 'jaar?', 'aria-label': 'Geboortejaar (optioneel)', title: 'Geboortejaar (optioneel). Leeg laten als je enkel de verjaardag kent.' });
+  const naam = el('input', { class: 'bd-naam', placeholder: 'Naam', 'aria-label': 'Naam van de jarige' });
+  const warn = el('p', { class: 'phone-warn ph-warn' });
+  const row = el('div', { class: 'bday-row' }, naam, dag, maand, jaar,
+    el('button', { type: 'button', class: 'ph-del', title: 'Verwijder verjaardag', 'aria-label': 'Verwijder verjaardag', onclick: () => row.remove() }, '×'), warn);
+  naam.value = v.naam || ''; dag.value = v.dag ? String(v.dag) : ''; maand.value = v.maand ? String(v.maand) : ''; jaar.value = v.jaar || '';
+  const check = () => { const r = readBday(row); warn.textContent = r.error ? '⚠ ' + r.error : ''; };
+  for (const x of [dag, maand, jaar]) x.addEventListener('change', check);
+  $('#bdays').append(row);
+  return row;
+}
+// Leest een rij: { value } (of null als de rij leeg is) of { error }
+function readBday(row) {
+  const naam = row.querySelector('.bd-naam').value.trim();
+  const dag = +row.querySelector('.bd-dag').value, maand = +row.querySelector('.bd-maand').value;
+  const jaarTxt = row.querySelector('.bd-jaar').value.trim();
+  if (!dag && !maand && !jaarTxt) return { value: null };
+  if (!dag || !maand) return { error: 'kies een dag én een maand' };
+  const jaar = jaarTxt ? +jaarTxt : undefined;
+  if (jaar !== undefined && (!Number.isInteger(jaar) || jaar < 1900 || jaar > new Date().getFullYear())) return { error: 'ongeldig jaar' };
+  if (dag > daysInMonth(maand, jaar)) return { error: `${MAANDEN[maand - 1]}${jaar ? ' ' + jaar : ''} heeft geen ${dag} dagen` };
+  return { value: jaar ? { naam, dag, maand, jaar } : { naam, dag, maand } };
+}
+$('#addBdayBtn').addEventListener('click', () => addBdayRow().querySelector('.bd-naam').focus());
+
 // Knop toont "Bezig…" tijdens fn(). De oorspronkelijke tekst wordt één keer onthouden,
 // en een tweede klik terwijl de knop bezig is, doet niets.
 async function busy(btn, fn, msgEl) {
@@ -500,7 +578,11 @@ $('#editForm').addEventListener('submit', async (ev) => {
   const telefoons = [...$('#phones').querySelectorAll('.phone-row')]
     .map((r) => ({ naam: r.querySelector('.ph-naam').value.trim(), nummer: normPhone(r.querySelector('.ph-nr').value) }))
     .filter((t) => t.nummer);
-  const item = { naam: f.naam.value.trim(), adres: f.adres.value.trim().replace(/\s*\n\s*/g, ', '), notitie: f.notitie.value.trim(), telefoons };
+  const bdRows = [...$('#bdays').querySelectorAll('.bday-row')].map(readBday);
+  const bdErr = bdRows.find((r) => r.error);
+  if (bdErr) { $('#editMsg').textContent = 'Verjaardag: ' + bdErr.error + '.'; return; }
+  const verjaardagen = bdRows.map((r) => r.value).filter(Boolean);
+  const item = { naam: f.naam.value.trim(), adres: f.adres.value.trim().replace(/\s*\n\s*/g, ', '), telefoons, verjaardagen };
   if (!item.naam || !item.adres) return;
   const id = state.editingId;
   const ok = await busy($('#saveBtn'), () => persist((list) => {

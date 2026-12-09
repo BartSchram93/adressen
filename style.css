@@ -199,3 +199,22 @@ input.invalid { border-color: var(--danger); }
   background: color-mix(in srgb, var(--accent) 14%, var(--card));
 }
 .rit-editing[hidden] { display: none; }
+
+/* Verjaardagen */
+.item-bdays { display: flex; flex-wrap: wrap; gap: .25rem .9rem; margin-top: .4rem; font-size: .88rem; color: var(--muted); }
+.bday.today { color: var(--accent); font-weight: 650; }
+.bday-row { display: grid; grid-template-columns: 1.2fr .8fr 1.3fr .9fr auto; gap: .35rem; margin-bottom: .1rem; }
+.bday-row select, .bday-row input { padding: .55rem .45rem; min-width: 0; }
+@media (max-width: 420px) {
+  .bday-row { grid-template-columns: 1fr 1.4fr 1fr; }
+  .bday-row .bd-naam { grid-column: 1 / 3; grid-row: 1; }
+  .bday-row .ph-del { grid-column: 3; grid-row: 1; justify-self: end; }
+}
+
+/* Binnenkort jarig */
+.upcoming { max-width: 760px; margin: .75rem auto 0; padding: 0 .75rem; }
+.up-title { font-size: .82rem; font-weight: 600; color: var(--muted); margin: 0 0 .35rem .15rem; text-transform: uppercase; letter-spacing: .04em; }
+.up-list { display: flex; gap: .4rem; overflow-x: auto; padding-bottom: .2rem; scrollbar-width: thin; }
+.up-chip { display: grid; text-align: left; gap: 0; padding: .4rem .7rem; border-radius: 10px; white-space: nowrap; line-height: 1.25; flex: none; }
+.up-chip small { font-size: .75rem; color: var(--muted); }
+.up-chip.today { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--card)); font-weight: 650; }
