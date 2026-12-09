@@ -548,9 +548,16 @@ function addPersonRow(p = {}) {
   const jaar = el('input', { class: 'pr-jaar', type: 'number', inputmode: 'numeric', min: '1900', max: String(new Date().getFullYear()),
     placeholder: 'jaar?', 'aria-label': 'Geboortejaar (optioneel)', title: 'Geboortejaar (optioneel). Leeg laten als je enkel de verjaardag kent.' });
   const warn = el('p', { class: 'phone-warn ph-warn' });
-  const row = el('div', { class: 'person-row' }, naam, nr,
-    el('button', { type: 'button', class: 'ph-del', title: 'Verwijder persoon', 'aria-label': 'Verwijder persoon', onclick: () => row.remove() }, '×'),
-    dag, maand, jaar, warn);
+  const move = (dir) => {
+    const other = dir < 0 ? row.previousElementSibling : row.nextElementSibling;
+    if (other) dir < 0 ? row.parentNode.insertBefore(row, other) : row.parentNode.insertBefore(other, row);
+    updatePersonCtl();
+  };
+  const ctl = el('div', { class: 'pr-ctl' },
+    el('button', { type: 'button', class: 'pr-up', title: 'Naar boven', 'aria-label': 'Persoon naar boven', onclick: () => move(-1) }, '↑'),
+    el('button', { type: 'button', class: 'pr-down', title: 'Naar beneden', 'aria-label': 'Persoon naar beneden', onclick: () => move(1) }, '↓'),
+    el('button', { type: 'button', class: 'pr-del', title: 'Verwijder persoon', 'aria-label': 'Verwijder persoon', onclick: () => { row.remove(); updatePersonCtl(); } }, '×'));
+  const row = el('div', { class: 'person-row' }, naam, nr, ctl, dag, maand, jaar, warn);
   naam.value = p.naam || ''; nr.value = p.nummer ? normPhone(p.nummer) : '';
   dag.value = p.dag ? String(p.dag) : ''; maand.value = p.maand ? String(p.maand) : ''; jaar.value = p.jaar || '';
   const check = () => {
@@ -564,7 +571,13 @@ function addPersonRow(p = {}) {
   for (const x of [dag, maand, jaar]) x.addEventListener('change', check);
   if (p.nummer) check();
   $('#people').append(row);
+  updatePersonCtl();
   return row;
+}
+// ↑ bij de eerste en ↓ bij de laatste persoon uitschakelen
+function updatePersonCtl() {
+  const rows = [...$('#people').children];
+  rows.forEach((r, i) => { r.querySelector('.pr-up').disabled = i === 0; r.querySelector('.pr-down').disabled = i === rows.length - 1; });
 }
 // Leest een rij: { value } (null als de rij leeg is) of { error }
 function readPerson(row) {
