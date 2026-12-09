@@ -267,8 +267,6 @@ function render() {
     return el('li', { class: 'item' }, main,
       el('button', { class: 'edit-btn', title: 'Wijzig', 'aria-label': `Wijzig ${e.naam}`, onclick: () => openEdit(e) }, '✎'));
   }));
-  const n = state.entries.length;
-  $('#count').textContent = query.trim() ? `${results.length} van ${n} adressen` : `${n} adressen`;
   $('#empty').hidden = results.length > 0;
   renderPlaces();
 }

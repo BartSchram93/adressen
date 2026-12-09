@@ -72,7 +72,7 @@ button:disabled { opacity: .6; cursor: progress; }
 .empty { text-align: center; padding: 2rem 1rem; }
 
 /* Lijst */
-.list { list-style: none; margin: .4rem auto 3rem; padding: 0 .75rem; max-width: 760px; display: grid; gap: .5rem; }
+.list { list-style: none; margin: .75rem auto 3rem; padding: 0 .75rem; max-width: 760px; display: grid; gap: .5rem; }
 .item {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
   padding: .75rem .5rem .75rem 1rem; display: flex; gap: .5rem; align-items: flex-start;
