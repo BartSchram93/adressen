@@ -12,7 +12,7 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 
 // token: GitHub-token, versleuteld mee bewaard in de lijst zelf
-const state = { file: null, key: null, entries: [], token: '', editingId: null };
+const state = { file: null, key: null, entries: [], token: '', tokenInvalid: false, editingId: null };
 
 /* ---------- base64 ---------- */
 function toB64(u8) {
@@ -78,6 +78,7 @@ async function gh(path, opts = {}) {
     headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token()}`, ...(opts.headers || {}) },
   });
   if (!res.ok) {
+    if (res.status === 401) state.tokenInvalid = true;
     const msg = res.status === 401 ? 'GitHub-token ongeldig of verlopen. Plak een nieuw token bij ⚙ Instellingen.'
       : res.status === 403 ? 'Token heeft geen schrijfrechten op deze repo.'
       : res.status === 404 ? `Repo of bestand niet gevonden (${repoName()}), of het token heeft geen toegang.`
@@ -139,6 +140,7 @@ async function persist(mutate, message, opts = {}) {
       state.file = out;
       state.entries = payload.entries;
       state.token = payload.token;
+      state.tokenInvalid = false;
       localStorage.removeItem(LS.legacyToken);
       if (opts.newKey) {
         state.key = opts.newKey.key;
@@ -402,13 +404,19 @@ $('#deleteBtn').addEventListener('click', async () => {
   if (ok) { $('#editDlg').close(); toast('Verwijderd'); }
 });
 
+const tokenEditable = () => !token() || state.tokenInvalid;
+
 function openSettings(msg = '') {
   const f = $('#settingsForm');
   f.token.value = '';
   f.repo.value = repoName();
-  $('#tokenStatus').textContent = token()
-    ? '✓ Er is een token ingesteld. Alleen invullen als je het wilt vervangen (bv. als het verlopen is).'
-    : 'Nog geen token ingesteld.';
+  // Een bewaard token kan hier niet overschreven worden, tenzij GitHub het weigert (verlopen/ingetrokken).
+  const canSetToken = tokenEditable();
+  $('#tokenSection').hidden = !canSetToken;
+  $('#saveSettingsBtn').hidden = !canSetToken;
+  $('#tokenStatus').textContent = !token() ? 'Nog geen GitHub-token ingesteld.'
+    : state.tokenInvalid ? '⚠ GitHub weigert het bewaarde token (verlopen of ingetrokken). Plak een nieuw token.'
+    : '✓ GitHub-token is ingesteld. Bewerken kan op elk toestel met het wachtwoord.';
   f.newPw.value = f.newPw2.value = '';
   $('#settingsMsg').textContent = msg;
   if (!$('#settingsDlg').open) $('#settingsDlg').showModal();
@@ -417,6 +425,7 @@ function openSettings(msg = '') {
 $('#settingsForm').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const f = ev.target;
+  if (!tokenEditable()) return;
   const t = f.token.value.trim(), r = f.repo.value.trim();
   r ? localStorage.setItem(LS.repo, r) : localStorage.removeItem(LS.repo);
   if (t && t !== token()) {
