@@ -256,9 +256,14 @@ function render() {
     const link = el('a', { class: 'item-addr', href: mapsUrl(e.adres), target: '_blank', rel: 'noopener', title: 'Navigeer met Google Maps' });
     link.innerHTML = PIN;
     link.append(el('span', {}, e.adres));
-    const main = el('div', { class: 'item-main' }, el('p', { class: 'item-name' }, naamVan(e)), link);
     const people = personenOf(e);
-    if (people.length) main.append(el('div', { class: 'people' }, ...people.map(personCard)));
+    let main;
+    if (isSolo(e, people)) { // één persoon met dezelfde naam: die persoon is de kop van de kaart
+      main = el('div', { class: 'item-main' }, personRow(people[0], true), link);
+    } else {
+      main = el('div', { class: 'item-main' }, el('p', { class: 'item-name' }, naamVan(e)), link);
+      if (people.length) main.append(el('div', { class: 'people' }, ...people.map((p) => personRow(p, false))));
+    }
     return el('li', { class: 'item' }, main,
       el('button', { class: 'edit-btn', title: 'Wijzig', 'aria-label': `Wijzig ${naamVan(e)}`, onclick: () => openEdit(e) }, '✎'));
   }));
@@ -296,26 +301,38 @@ function withPersonen(e, personen) {
   };
 }
 
-function personCard(p) {
-  const card = el('div', { class: 'person' }, el('p', { class: 'person-name' }, p.naam));
-  if (p.nummer) {
-    const issue = phoneIssue(p.nummer);
-    card.append(el('button', { type: 'button', class: 'person-line person-phone', title: `${p.naam} bellen of WhatsApp`,
-      onclick: () => callNumber(p) }, '📞 ' + normPhone(p.nummer)));
-    if (issue) card.append(el('span', { class: 'phone-warn' }, '⚠ ' + issue));
-  }
+const PHONE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>';
+const initialen = (naam) => naam.trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase();
+// Eén persoon wiens naam die van het adres is (of begint met die naam): niet twee keer tonen.
+function isSolo(e, people) {
+  if (people.length !== 1) return false;
+  const n = fold(e.naam), p = people[0].naam;
+  return !n || n === fold(p) || n === firstWord(p);
+}
+// Contactrij: initialen, naam, verjaardag (zonder leeftijd) en rechts een belknop.
+function personRow(p, isHead) {
+  const info = el('div', { class: 'prow-info' }, el('p', { class: isHead ? 'item-name' : 'prow-name' }, p.naam));
   if (validBday(p)) {
     const nb = nextBirthday(p);
-    card.append(nb.days === 0
-      ? el('span', { class: 'person-line bday today' }, `🎉 Vandaag jarig${nb.age ? ` (${nb.age})` : ''}!`)
-      : el('span', { class: 'person-line bday' }, `🎂 ${bdayText(p)}${nb.age ? ` (wordt ${nb.age})` : ''}`));
+    info.append(nb.days === 0
+      ? el('p', { class: 'prow-sub today' }, '🎉 Vandaag jarig')
+      : el('p', { class: 'prow-sub' }, `🎂 ${p.dag} ${MAANDEN_KORT[p.maand - 1]}${p.jaar ? ' ' + p.jaar : ''}`));
   }
-  return card;
+  const row = el('div', { class: 'prow' + (isHead ? ' head' : '') }, el('span', { class: 'avatar', 'aria-hidden': 'true' }, initialen(p.naam)), info);
+  if (p.nummer) {
+    const issue = phoneIssue(p.nummer);
+    const btn = el('button', { type: 'button', class: 'call-btn' + (issue ? ' warn' : ''),
+      title: `${p.naam} bellen of WhatsApp${issue ? ' (⚠ ' + issue + ')' : ''}`, 'aria-label': `${p.naam} bellen of WhatsApp`, onclick: () => callNumber(p) });
+    btn.innerHTML = PHONE_SVG;
+    row.append(btn);
+  }
+  return row;
 }
 
 /* ---------- verjaardagen ---------- */
 // Per persoon { naam, dag, maand, jaar? }: zonder jaar = enkel de verjaardag, met jaar = geboortedatum.
 const MAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+const MAANDEN_KORT = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
 const isLeap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
 const daysInMonth = (m, y) => new Date(y ?? 2000, m, 0).getDate(); // zonder jaar: 29 februari toegestaan
 const validBday = (v) => v && v.dag >= 1 && v.maand >= 1 && v.maand <= 12 && v.dag <= daysInMonth(v.maand, v.jaar);
@@ -384,6 +401,8 @@ function callNumber(t) {
   const nr = normPhone(t.nummer);
   $('#contactTitle').textContent = t.naam || nr;
   $('#contactNr').textContent = t.naam ? nr : '';
+  const issue = phoneIssue(t.nummer);
+  $('#contactWarn').textContent = issue ? '⚠ ' + issue + ': kijk het nummer na met ✎.' : '';
   $('#contactCall').href = 'tel:' + nr;
   $('#contactWa').href = 'https://wa.me/' + nr.replace(/\D/g, '');
   $('#contactDlg').showModal();
