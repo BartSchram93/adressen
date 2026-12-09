@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1f4e5f">
+<title>Adressen</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📍</text></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Ontgrendelen -->
+<main id="lock" class="lock" hidden>
+  <form id="unlockForm" class="card lock-card">
+    <h1>📍 Adressen</h1>
+    <p class="muted">De lijst is versleuteld. Geef het wachtwoord.</p>
+    <input id="pw" type="password" autocomplete="current-password" placeholder="Wachtwoord" required>
+    <label class="check"><input id="remember" type="checkbox" checked> Onthoud op dit toestel</label>
+    <button class="primary" type="submit">Ontgrendel</button>
+    <p id="lockMsg" class="error" role="alert"></p>
+  </form>
+</main>
+
+<!-- Lijst -->
+<div id="app" hidden>
+  <header class="top">
+    <div class="search-wrap">
+      <svg class="search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2a8 8 0 0 1 6.32 12.9l5.39 5.4-1.41 1.4-5.4-5.39A8 8 0 1 1 10 2zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/></svg>
+      <input id="q" type="search" placeholder="Zoeken…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Zoeken">
+    </div>
+    <button id="addBtn" class="icon-btn primary" title="Adres toevoegen" aria-label="Adres toevoegen">＋</button>
+    <button id="settingsBtn" class="icon-btn" title="Instellingen" aria-label="Instellingen">⚙</button>
+  </header>
+  <p id="count" class="count muted"></p>
+  <ul id="list" class="list"></ul>
+  <p id="empty" class="empty muted" hidden>Niets gevonden.</p>
+</div>
+
+<!-- Toevoegen / wijzigen -->
+<dialog id="editDlg">
+  <form id="editForm" method="dialog">
+    <h2 id="editTitle">Adres</h2>
+    <label>Naam(en)<input name="naam" required placeholder="Jan & Erika"></label>
+    <label>Adres<textarea name="adres" required rows="2" placeholder="Straat 1, 2000 Antwerpen"></textarea></label>
+    <label>Notitie <span class="muted">(optioneel)</span><input name="notitie" placeholder="bv. bel aan bij de achterdeur"></label>
+    <p id="editMsg" class="error" role="alert"></p>
+    <div class="row">
+      <button type="button" id="deleteBtn" class="danger">Verwijder</button>
+      <span class="spacer"></span>
+      <button type="button" data-close>Annuleer</button>
+      <button type="submit" class="primary" id="saveBtn">Opslaan</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Instellingen -->
+<dialog id="settingsDlg">
+  <form id="settingsForm" method="dialog">
+    <h2>Instellingen</h2>
+    <p class="muted small">Om te kunnen toevoegen of wijzigen heeft deze site een GitHub-token nodig met
+      schrijfrechten (<em>Contents: Read and write</em>) op deze repo. Het token blijft enkel op dit toestel.</p>
+    <label>GitHub-token<input name="token" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+    <label>Repo<input name="repo" placeholder="gebruiker/repo"></label>
+    <p id="settingsMsg" class="error" role="alert"></p>
+    <div class="row">
+      <span class="spacer"></span>
+      <button type="button" data-close>Sluit</button>
+      <button type="submit" class="primary">Bewaar</button>
+    </div>
+    <hr>
+    <h3>Wachtwoord wijzigen</h3>
+    <label>Nieuw wachtwoord<input name="newPw" type="password" autocomplete="new-password" minlength="8"></label>
+    <label>Herhaal<input name="newPw2" type="password" autocomplete="new-password" minlength="8"></label>
+    <div class="row"><span class="spacer"></span><button type="button" id="changePwBtn">Wijzig wachtwoord</button></div>
+    <hr>
+    <div class="row"><button type="button" id="lockBtn" class="danger">Vergrendel &amp; vergeet op dit toestel</button></div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>

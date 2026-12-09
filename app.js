@@ -1,0 +1,378 @@
+'use strict';
+// Adressenlijst — statische site. De lijst staat versleuteld in data.enc.json
+// (PBKDF2-SHA256 + AES-GCM-256) en wordt in de browser ontsleuteld.
+// Wijzigingen worden via de GitHub API teruggeschreven naar de repo.
+
+const FILE = 'data.enc.json';
+const LS = { key: 'adr.key', token: 'adr.token', repo: 'adr.repo' };
+const ITER = 600000;
+
+const $ = (s) => document.querySelector(s);
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+const state = { file: null, key: null, entries: [], editingId: null };
+
+/* ---------- base64 ---------- */
+function toB64(u8) {
+  let s = '';
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function fromB64(s) {
+  const bin = atob(s.replace(/\s/g, ''));
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return u8;
+}
+
+/* ---------- crypto ---------- */
+async function deriveKey(password, saltB64, iter) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: fromB64(saltB64), iterations: iter },
+    base, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+}
+async function decryptFile(file, key) {
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(file.iv) }, key, fromB64(file.ct));
+  return JSON.parse(dec.decode(pt)).entries || [];
+}
+async function encryptEntries(entries, key, saltB64, iter) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify({ entries }))));
+  return { v: 1, kdf: 'PBKDF2-SHA256', iter, salt: saltB64, iv: toB64(iv), ct: toB64(ct) };
+}
+async function rememberKey(key, salt) {
+  const raw = new Uint8Array(await crypto.subtle.exportKey('raw', key));
+  localStorage.setItem(LS.key, JSON.stringify({ salt, raw: toB64(raw) }));
+}
+async function loadRememberedKey(salt) {
+  try {
+    const s = JSON.parse(localStorage.getItem(LS.key) || 'null');
+    if (!s || s.salt !== salt) return null;
+    return await crypto.subtle.importKey('raw', fromB64(s.raw), 'AES-GCM', true, ['encrypt', 'decrypt']);
+  } catch { return null; }
+}
+
+/* ---------- GitHub ---------- */
+function repoName() {
+  const saved = localStorage.getItem(LS.repo);
+  if (saved) return saved;
+  const m = location.hostname.match(/^([^.]+)\.github\.io$/i);
+  const first = location.pathname.split('/').filter(Boolean)[0];
+  return m && first ? `${m[1]}/${first}` : '';
+}
+const token = () => localStorage.getItem(LS.token) || '';
+
+async function gh(path, opts = {}) {
+  const res = await fetch(`https://api.github.com/repos/${repoName()}/contents/${path}`, {
+    ...opts,
+    cache: 'no-store',
+    headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token()}`, ...(opts.headers || {}) },
+  });
+  if (!res.ok) {
+    const msg = res.status === 401 ? 'GitHub-token ongeldig of verlopen.'
+      : res.status === 403 ? 'Token heeft geen schrijfrechten op deze repo.'
+      : res.status === 404 ? `Repo of bestand niet gevonden (${repoName()}).`
+      : res.status === 409 || res.status === 422 ? 'Het bestand is intussen gewijzigd. Probeer opnieuw.'
+      : `GitHub-fout ${res.status}.`;
+    const err = new Error(msg); err.status = res.status; throw err;
+  }
+  return res.json();
+}
+async function fetchRemote() {
+  const j = await gh(FILE);
+  return { file: JSON.parse(dec.decode(fromB64(j.content))), sha: j.sha };
+}
+
+async function loadFile() {
+  if (token() && repoName()) {
+    try { return (await fetchRemote()).file; } catch (e) { console.warn('API-laden mislukt, val terug op site', e); }
+  }
+  const res = await fetch(`${FILE}?t=${Date.now()}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error('Kon de adressenlijst niet laden.');
+  return res.json();
+}
+
+// Haalt de nieuwste versie op, past de wijziging toe en schrijft terug.
+async function persist(mutate, message, newKey) {
+  if (!token() || !repoName()) {
+    openSettings('Stel eerst een GitHub-token in om te kunnen opslaan.');
+    throw new Error('Geen GitHub-token ingesteld.');
+  }
+  let lastErr;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { file, sha } = await fetchRemote();
+      const entries = mutate(await decryptFile(file, state.key));
+      const target = newKey || { key: state.key, salt: file.salt, iter: file.iter };
+      const out = await encryptEntries(entries, target.key, target.salt, target.iter);
+      await gh(FILE, {
+        method: 'PUT',
+        body: JSON.stringify({ message, sha, content: btoa(JSON.stringify(out, null, 1) + '\n') }),
+      });
+      state.file = out;
+      state.entries = entries;
+      if (newKey) {
+        state.key = newKey.key;
+        if (localStorage.getItem(LS.key)) await rememberKey(newKey.key, newKey.salt);
+      }
+      render();
+      return;
+    } catch (e) {
+      lastErr = e;
+      if (e.status !== 409 && e.status !== 422) break;
+    }
+  }
+  throw lastErr;
+}
+
+/* ---------- fuzzy search ---------- */
+const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const words = (s) => norm(s).split(/[^a-z0-9]+/).filter(Boolean);
+
+function editDistance(a, b, max) {
+  // Optimal string alignment (Damerau-Levenshtein met aangrenzende verwisseling)
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    let rowMin = Infinity;
+    for (let j = 1; j <= b.length; j++) {
+      const c = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + c);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      rowMin = Math.min(rowMin, d[i][j]);
+    }
+    if (rowMin > max) return max + 1;
+  }
+  return d[a.length][b.length];
+}
+function isSubsequence(q, w) {
+  let i = 0;
+  for (const ch of w) if (ch === q[i]) i++;
+  return i === q.length;
+}
+// Score van één zoekwoord tegen één woord (0 = geen match)
+function tokenScore(q, w) {
+  if (w.startsWith(q)) return 100 - Math.min(20, w.length - q.length);
+  if (w.includes(q)) return 70;
+  if (q.length >= 3) {
+    const max = q.length >= 7 ? 2 : 1;
+    const dPrefix = editDistance(q, w.slice(0, q.length), max);
+    const dWhole = editDistance(q, w, max);
+    const d = Math.min(dPrefix, dWhole);
+    if (d <= max) return 60 - d * 15;
+    if (q.length >= 3 && isSubsequence(q, w)) return 25;
+  }
+  return 0;
+}
+function search(entries, query) {
+  const qs = words(query);
+  if (!qs.length) return entries.map((e) => ({ e, score: 0 }));
+  const out = [];
+  for (const e of entries) {
+    const nameW = words(e.naam), addrW = words(`${e.adres} ${e.notitie || ''}`);
+    let total = 0;
+    for (const q of qs) {
+      let best = 0;
+      for (const w of nameW) best = Math.max(best, tokenScore(q, w));
+      for (const w of addrW) best = Math.max(best, tokenScore(q, w) * 0.6);
+      if (!best) { total = 0; break; }
+      total += best;
+    }
+    if (total) out.push({ e, score: total });
+  }
+  return out.sort((a, b) => b.score - a.score || a.e.naam.localeCompare(b.e.naam, 'nl'));
+}
+
+/* ---------- Google Maps ---------- */
+function mapsUrl(adres) {
+  let q = adres.replace(/[,\s]+bus\s*\w+/i, '').trim();
+  if (/\b\d{4}\b/.test(q) && !/belgi|nederland|france|deutschland|kingdom|koninkrijk|\buk\b/i.test(q)) q += ', België';
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`;
+}
+
+/* ---------- render ---------- */
+const PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 1 7 7c0 5.25-7 13-7 13S5 14.25 5 9a7 7 0 0 1 7-7zm0 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>';
+
+function el(tag, attrs = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'html') n.innerHTML = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v);
+  }
+  for (const k of kids) n.append(k);
+  return n;
+}
+
+function render() {
+  const query = $('#q').value;
+  const sorted = [...state.entries].sort((a, b) => a.naam.localeCompare(b.naam, 'nl'));
+  const results = search(sorted, query);
+  const list = $('#list');
+  list.replaceChildren(...results.map(({ e }) => {
+    const link = el('a', { class: 'item-addr', href: mapsUrl(e.adres), target: '_blank', rel: 'noopener', title: 'Navigeer met Google Maps' });
+    link.innerHTML = PIN;
+    link.append(el('span', {}, e.adres));
+    const main = el('div', { class: 'item-main' }, el('p', { class: 'item-name' }, e.naam), link);
+    if (e.notitie) main.append(el('p', { class: 'item-note' }, e.notitie));
+    return el('li', { class: 'item' }, main,
+      el('button', { class: 'edit-btn', title: 'Wijzig', 'aria-label': `Wijzig ${e.naam}`, onclick: () => openEdit(e) }, '✎'));
+  }));
+  const n = state.entries.length;
+  $('#count').textContent = query.trim() ? `${results.length} van ${n} adressen` : `${n} adressen`;
+  $('#empty').hidden = results.length > 0;
+}
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { t.hidden = true; }, 2600);
+}
+
+/* ---------- dialogen ---------- */
+function openEdit(entry) {
+  const f = $('#editForm');
+  state.editingId = entry ? entry.id : null;
+  $('#editTitle').textContent = entry ? 'Adres wijzigen' : 'Adres toevoegen';
+  f.naam.value = entry ? entry.naam : '';
+  f.adres.value = entry ? entry.adres : '';
+  f.notitie.value = entry ? entry.notitie || '' : '';
+  $('#deleteBtn').hidden = !entry;
+  $('#editMsg').textContent = '';
+  $('#editDlg').showModal();
+  if (!entry) f.naam.focus();
+}
+
+async function busy(btn, fn, msgEl) {
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = 'Bezig…';
+  try { await fn(); return true; } catch (e) { if (msgEl) msgEl.textContent = e.message; else toast(e.message); return false; }
+  finally { btn.disabled = false; btn.textContent = old; }
+}
+
+$('#editForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const f = ev.target;
+  const item = { naam: f.naam.value.trim(), adres: f.adres.value.trim().replace(/\s*\n\s*/g, ', '), notitie: f.notitie.value.trim() };
+  if (!item.naam || !item.adres) return;
+  const id = state.editingId;
+  const ok = await busy($('#saveBtn'), () => persist((list) => {
+    if (id) {
+      const i = list.findIndex((x) => x.id === id);
+      if (i < 0) throw new Error('Dit adres bestaat niet meer.');
+      list[i] = { ...list[i], ...item };
+    } else {
+      list.push({ id: crypto.randomUUID(), ...item });
+    }
+    return list;
+  }, `${id ? 'Wijzig' : 'Voeg toe'} adres`), $('#editMsg'));
+  if (ok) { $('#editDlg').close(); toast('Opgeslagen ✓'); }
+});
+
+$('#deleteBtn').addEventListener('click', async () => {
+  const id = state.editingId;
+  const e = state.entries.find((x) => x.id === id);
+  if (!e || !confirm(`"${e.naam}" verwijderen?`)) return;
+  const ok = await busy($('#deleteBtn'), () => persist((list) => list.filter((x) => x.id !== id), 'Verwijder adres'), $('#editMsg'));
+  if (ok) { $('#editDlg').close(); toast('Verwijderd'); }
+});
+
+function openSettings(msg = '') {
+  const f = $('#settingsForm');
+  f.token.value = token();
+  f.repo.value = repoName();
+  f.newPw.value = f.newPw2.value = '';
+  $('#settingsMsg').textContent = msg;
+  if (!$('#settingsDlg').open) $('#settingsDlg').showModal();
+}
+
+$('#settingsForm').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const f = ev.target;
+  const t = f.token.value.trim(), r = f.repo.value.trim();
+  t ? localStorage.setItem(LS.token, t) : localStorage.removeItem(LS.token);
+  r ? localStorage.setItem(LS.repo, r) : localStorage.removeItem(LS.repo);
+  $('#settingsDlg').close();
+  toast('Instellingen bewaard');
+});
+
+$('#changePwBtn').addEventListener('click', async () => {
+  const f = $('#settingsForm');
+  const msg = $('#settingsMsg');
+  if (f.newPw.value.length < 8) { msg.textContent = 'Gebruik minstens 8 tekens.'; return; }
+  if (f.newPw.value !== f.newPw2.value) { msg.textContent = 'Wachtwoorden zijn niet gelijk.'; return; }
+  const ok = await busy($('#changePwBtn'), async () => {
+    const salt = toB64(crypto.getRandomValues(new Uint8Array(16)));
+    const key = await deriveKey(f.newPw.value, salt, ITER);
+    await persist((list) => list, 'Wijzig wachtwoord', { key, salt, iter: ITER });
+  }, msg);
+  if (ok) { $('#settingsDlg').close(); toast('Wachtwoord gewijzigd ✓'); }
+});
+
+$('#lockBtn').addEventListener('click', () => {
+  if (!confirm('Wachtwoord en GitHub-token van dit toestel wissen?')) return;
+  Object.values(LS).forEach((k) => localStorage.removeItem(k));
+  location.reload();
+});
+
+document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
+
+/* ---------- opstart ---------- */
+function showApp() {
+  $('#lock').hidden = true;
+  $('#app').hidden = false;
+  render();
+  $('#q').focus();
+}
+
+$('#unlockForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const btn = ev.submitter || ev.target.querySelector('button');
+  $('#lockMsg').textContent = '';
+  btn.disabled = true; btn.textContent = 'Bezig…';
+  try {
+    const key = await deriveKey($('#pw').value, state.file.salt, state.file.iter);
+    state.entries = await decryptFile(state.file, key);
+    state.key = key;
+    if ($('#remember').checked) await rememberKey(key, state.file.salt);
+    showApp();
+  } catch {
+    $('#lockMsg').textContent = 'Verkeerd wachtwoord.';
+    $('#pw').select();
+  } finally {
+    btn.disabled = false; btn.textContent = 'Ontgrendel';
+  }
+});
+
+$('#q').addEventListener('input', render);
+$('#q').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.target.value = ''; render(); } });
+$('#addBtn').addEventListener('click', () => openEdit(null));
+$('#settingsBtn').addEventListener('click', () => openSettings());
+document.addEventListener('keydown', (e) => {
+  if (e.key === '/' && document.activeElement !== $('#q') && !document.querySelector('dialog[open]') && !$('#app').hidden) {
+    e.preventDefault(); $('#q').focus();
+  }
+});
+
+(async function init() {
+  try {
+    state.file = await loadFile();
+  } catch (e) {
+    $('#lock').hidden = false;
+    $('#lockMsg').textContent = e.message;
+    return;
+  }
+  const key = await loadRememberedKey(state.file.salt);
+  if (key) {
+    try {
+      state.entries = await decryptFile(state.file, key);
+      state.key = key;
+      return showApp();
+    } catch { /* opgeslagen sleutel klopt niet meer */ }
+  }
+  $('#lock').hidden = false;
+  $('#pw').focus();
+})();

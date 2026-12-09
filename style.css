@@ -1,0 +1,110 @@
+:root {
+  --bg: #f4f1ec;
+  --card: #fff;
+  --ink: #1d2327;
+  --muted: #6b7378;
+  --line: #e3ddd4;
+  --accent: #1f4e5f;
+  --accent-ink: #fff;
+  --link: #1a6b8a;
+  --danger: #b3261e;
+  --radius: 12px;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15191b; --card: #1f2427; --ink: #e8eaeb; --muted: #9aa3a8;
+    --line: #2e3539; --accent: #4fa3c0; --accent-ink: #0d1416; --link: #7cc4de; --danger: #f2827a;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg); color: var(--ink);
+  -webkit-text-size-adjust: 100%;
+}
+[hidden] { display: none !important; }
+.muted { color: var(--muted); }
+.small { font-size: .88rem; }
+.error { color: var(--danger); min-height: 1.2em; margin: .3rem 0 0; font-size: .92rem; }
+
+button, input, textarea {
+  font: inherit; color: inherit;
+}
+input, textarea {
+  width: 100%; padding: .65rem .75rem; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--card);
+}
+input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+button {
+  padding: .6rem 1rem; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--card); cursor: pointer;
+}
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+button.danger { color: var(--danger); border-color: transparent; background: transparent; padding-left: 0; }
+button:disabled { opacity: .6; cursor: progress; }
+
+/* Ontgrendelen */
+.lock { min-height: 100dvh; display: grid; place-items: center; padding: 1.25rem; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.lock-card { width: min(100%, 360px); padding: 1.5rem; display: grid; gap: .8rem; }
+.lock-card h1 { margin: 0; font-size: 1.5rem; }
+.lock-card p { margin: 0; }
+.check { display: flex; gap: .5rem; align-items: center; font-size: .95rem; }
+.check input { width: auto; }
+
+/* Kop */
+.top {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; gap: .5rem; align-items: center;
+  padding: .75rem max(1rem, env(safe-area-inset-left)) .75rem;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+}
+.search-wrap { position: relative; flex: 1; }
+.search-ico { position: absolute; left: .8rem; top: 50%; width: 18px; height: 18px; transform: translateY(-50%); fill: var(--muted); }
+#q { padding-left: 2.4rem; font-size: 1.05rem; border-radius: 999px; }
+.icon-btn { width: 44px; height: 44px; padding: 0; border-radius: 999px; font-size: 1.25rem; line-height: 1; flex: none; }
+
+.count { max-width: 760px; margin: .6rem auto 0; padding: 0 1rem; font-size: .85rem; }
+.empty { text-align: center; padding: 2rem 1rem; }
+
+/* Lijst */
+.list { list-style: none; margin: .4rem auto 3rem; padding: 0 .75rem; max-width: 760px; display: grid; gap: .5rem; }
+.item {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: .75rem .5rem .75rem 1rem; display: flex; gap: .5rem; align-items: flex-start;
+}
+.item-main { flex: 1; min-width: 0; }
+.item-name { font-weight: 650; margin: 0 0 .15rem; }
+.item-addr {
+  display: inline-flex; gap: .35rem; align-items: flex-start;
+  color: var(--link); text-decoration: none; overflow-wrap: anywhere;
+}
+.item-addr:hover { text-decoration: underline; }
+.item-addr svg { width: 16px; height: 16px; flex: none; margin-top: .2rem; fill: currentColor; }
+.item-note { margin: .2rem 0 0; font-size: .88rem; color: var(--muted); }
+.item mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: 3px; }
+.edit-btn { border: 0; background: transparent; color: var(--muted); width: 40px; height: 40px; padding: 0; font-size: 1.05rem; flex: none; }
+.edit-btn:hover { color: var(--ink); }
+
+/* Dialogen */
+dialog {
+  width: min(100% - 1.5rem, 440px); border: 1px solid var(--line); border-radius: 16px;
+  background: var(--card); color: var(--ink); padding: 1.25rem;
+}
+dialog::backdrop { background: rgb(0 0 0 / .4); }
+dialog h2 { margin: 0 0 .75rem; font-size: 1.2rem; }
+dialog h3 { margin: 0 0 .5rem; font-size: 1rem; }
+dialog label { display: grid; gap: .3rem; margin-bottom: .75rem; font-size: .92rem; font-weight: 500; }
+dialog hr { border: 0; border-top: 1px solid var(--line); margin: 1rem 0; }
+.row { display: flex; gap: .5rem; align-items: center; }
+.spacer { flex: 1; }
+
+.toast {
+  position: fixed; left: 50%; bottom: calc(1rem + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  background: var(--ink); color: var(--bg); padding: .6rem 1rem; border-radius: 999px; font-size: .92rem;
+  box-shadow: 0 4px 16px rgb(0 0 0 / .2); z-index: 20; max-width: calc(100% - 2rem);
+}
