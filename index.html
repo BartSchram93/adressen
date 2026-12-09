@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#1f4e5f">
 <title>Adressen</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📍</text></svg>">
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=21">
 </head>
 <body>
 
@@ -141,6 +141,11 @@
   <div class="field">
     <span class="field-label">Stops <span class="muted">(in volgorde)</span></span>
     <ol id="ritStops" class="rit-stops"></ol>
+    <div id="ritOptRow" class="rit-opt" hidden>
+      <button type="button" id="ritOpt" class="small-btn">⚡ Beste volgorde</button>
+      <label class="rit-opt-fixed"><input type="checkbox" id="ritOptFixed"> laatste stop blijft laatste</label>
+    </div>
+    <p id="ritOptMsg" class="muted small rit-opt-msg" role="status"></p>
     <p id="ritEmpty" class="muted small">Nog geen stops. Voeg hieronder personen of adressen toe.</p>
   </div>
   <div class="field">
@@ -171,6 +176,6 @@
 
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="app.js?v=20"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>

@@ -228,7 +228,7 @@ function search(entries, query) {
 /* ---------- Google Maps ---------- */
 function mapsQuery(adres) {
   let q = adres.replace(/[,\s]+bus\s*\w+/i, '').trim();
-  if (/\b\d{4}\b/.test(q) && !/belgi|nederland|france|deutschland|kingdom|koninkrijk|\buk\b/i.test(q)) q += ', België';
+  if (/\b\d{4}\b/.test(q) && !/belgi|nederland|netherlands|holland|france|frankrijk|deutschland|duitsland|germany|luxemb|kingdom|koninkrijk|\buk\b/i.test(q)) q += ', België';
   return q;
 }
 function mapsUrl(adres) {
@@ -874,6 +874,8 @@ function renderRit() {
         el('button', { type: 'button', title: 'Verwijder', 'aria-label': 'Verwijder stop', onclick: () => { rit.splice(i, 1); saveRit(); renderRit(); } }, '×')));
   }));
   $('#ritEmpty').hidden = rit.length > 0;
+  $('#ritOptRow').hidden = rit.length < 2;
+  $('#ritOptMsg').textContent = optNote && optNote.key === ritKey() ? optNote.text : '';
   const go = $('#ritGo');
   go.href = rit.length ? ritUrl() : '#';
   go.classList.toggle('disabled', !rit.length);
@@ -889,6 +891,123 @@ function renderRit() {
   $('#ritEditing').hidden = !editing;
   $('#ritEditName').textContent = editing ? editing.naam : '';
   renderSaved();
+}
+
+/* ---------- beste volgorde ---------- */
+// Coördinaten: eerst de adresdienst van de Vlaamse overheid (snel), anders OpenStreetMap (Nominatim,
+// dan Photon). Rijtijden tussen alle punten komen van OSRM. Alles blijft enkel in het geheugen.
+const ritKey = () => rit.map((st) => st.adres).join('|') + '#' + $('#ritStart').value;
+let optNote = null;
+const geoCache = new Map();
+let nominatimLast = 0;
+async function nominatim(q) { // max. 1 vraag per seconde (gebruiksvoorwaarden)
+  const wait = nominatimLast + 1100 - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  nominatimLast = Date.now();
+  return fetch('https://nominatim.openstreetmap.org/search?' + new URLSearchParams({ q, format: 'jsonv2', limit: '1', addressdetails: '1' }),
+    { signal: AbortSignal.timeout(8000) }).then((r) => r.json());
+}
+async function geocode(adres) {
+  const q = adres.replace(/[,\s]+bus\s*\w+/i, '').trim();
+  if (/^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(q)) { const [la, lo] = q.split(',').map(Number); return [la, lo]; }
+  if (geoCache.has(q)) return geoCache.get(q);
+  const pc = (q.match(/\b(\d{4})\b(?!\s*[A-Z]{2}\b)/) || [])[1];
+  let hit = null;
+  if (pc && !/nederland|netherlands|france|deutschland|germany/i.test(q)) {
+    try {
+      const j = await fetch('https://geo.api.vlaanderen.be/geolocation/v4/Location?' + new URLSearchParams({ q, c: '1' })).then((r) => r.json());
+      const l = j.LocationResult?.[0];
+      if (l && l.Zipcode === pc) hit = [l.Location.Lat_WGS84, l.Location.Lon_WGS84];
+    } catch { /* volgende bron */ }
+  }
+  // Nominatim: eerst alles, dan zonder het eerste deel (bv. de naam van een zaak), dan enkel postcode + gemeente.
+  const parts = mapsQuery(q).split(/,\s*/);
+  const pcPart = parts.find((x) => /\b\d{4}\b/.test(x));
+  const variants = [...new Set([parts.join(', '), parts.slice(1).join(', '), pcPart])].filter((v) => v && v.length > 3);
+  for (const v of variants) {
+    if (hit) break;
+    try {
+      const j = await nominatim(v);
+      const vpc = (v.match(/\b(\d{4})\b/) || [])[1]; // postcode in de vraag? dan moet die kloppen
+      if (j[0] && (!vpc || (j[0].address?.postcode || '').replace(/\D/g, '').startsWith(vpc))) hit = [+j[0].lat, +j[0].lon];
+    } catch { /* volgende */ }
+  }
+  if (!hit) {
+    try {
+      const j = await fetch('https://photon.komoot.io/api/?' + new URLSearchParams({ q, limit: '1', lat: '51.2', lon: '4.4' }),
+        { signal: AbortSignal.timeout(25000) }).then((r) => r.json());
+      const c = j.features?.[0]?.geometry?.coordinates;
+      if (c) hit = [c[1], c[0]];
+    } catch { /* niet gevonden */ }
+  }
+  if (hit) geoCache.set(q, hit);
+  return hit;
+}
+
+// Kortste open route vanaf punt 0 langs alle andere punten. fixedLast: het laatste punt blijft het einde.
+function bestOrder(d, fixedLast) {
+  const n = d.length - 1; // aantal stops
+  const free = Array.from({ length: fixedLast ? n - 1 : n }, (_, i) => i + 1);
+  const endCost = (last) => (fixedLast ? d[last][n] : 0);
+  let best = Infinity, bestPath = null;
+  if (free.length <= 9) {
+    const path = [], used = new Array(n + 1).fill(false);
+    const dfs = (last, cost) => {
+      if (cost >= best) return;
+      if (path.length === free.length) { const c = cost + endCost(last); if (c < best) { best = c; bestPath = [...path]; } return; }
+      for (const k of free) if (!used[k]) { used[k] = true; path.push(k); dfs(k, cost + d[last][k]); path.pop(); used[k] = false; }
+    };
+    dfs(0, 0);
+  } else { // veel stops: dichtstbijzijnde eerst, daarna 2-opt
+    let p = [], left = new Set(free), last = 0;
+    while (left.size) { let m = null; for (const k of left) if (m === null || d[last][k] < d[last][m]) m = k; p.push(m); left.delete(m); last = m; }
+    const cost = (q) => q.reduce((c, k, i) => c + d[i ? q[i - 1] : 0][k], 0) + endCost(q[q.length - 1]);
+    for (let improved = true; improved;) {
+      improved = false;
+      for (let i = 0; i < p.length - 1; i++) for (let j = i + 1; j < p.length; j++) {
+        const q = [...p.slice(0, i), ...p.slice(i, j + 1).reverse(), ...p.slice(j + 1)];
+        if (cost(q) < cost(p) - 1) { p = q; improved = true; }
+      }
+    }
+    bestPath = p; best = cost(p);
+  }
+  return { order: fixedLast ? [...bestPath, n] : bestPath, cost: best };
+}
+
+const fmtDur = (sec) => { const m = Math.round(sec / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} u ${m % 60} min`; };
+
+async function optimizeRit() {
+  const btn = $('#ritOpt');
+  if (rit.length < 2) return;
+  const fixedLast = $('#ritOptFixed').checked;
+  if (fixedLast && rit.length < 3) { optNote = null; $('#ritOptMsg').textContent = 'Met een vaste eindbestemming heb je minstens 3 stops nodig.'; return; }
+  const start = $('#ritStart').value;
+  const before = ritKey();
+  await busy(btn, async () => {
+    const origin = start && state.plaatsen[start] ? state.plaatsen[start] : await currentPosition();
+    const adressen = [origin, ...rit.map((st) => stopAdres(st))];
+    const pts = [];
+    for (const [i, a] of adressen.entries()) {
+      $('#ritOptMsg').textContent = `Adressen opzoeken… (${i + 1}/${adressen.length})`;
+      const c = await geocode(a);
+      if (!c) throw new Error(`Kon "${i ? rit[i - 1].label : 'het vertrekpunt'}" niet op de kaart vinden. Zet de volgorde zelf met ↑ en ↓.`);
+      pts.push(c);
+    }
+    $('#ritOptMsg').textContent = 'Rijtijden berekenen…';
+    const j = await fetch(`https://router.project-osrm.org/table/v1/driving/${pts.map(([la, lo]) => `${lo.toFixed(6)},${la.toFixed(6)}`).join(';')}?annotations=duration`,
+      { signal: AbortSignal.timeout(15000) }).then((r) => r.json());
+    if (j.code !== 'Ok' || j.durations.flat().some((x) => x == null)) throw new Error('Rijtijden konden niet berekend worden. Probeer later opnieuw.');
+    if (ritKey() !== before) throw new Error('De stops zijn intussen gewijzigd. Probeer opnieuw.');
+    const d = j.durations;
+    const nowCost = rit.reduce((c, _, i) => c + d[i][i + 1], 0);
+    const { order, cost } = bestOrder(d, fixedLast);
+    const same = order.every((k, i) => k === i + 1) || cost >= nowCost - 30;
+    if (!same) { rit = order.map((k) => rit[k - 1]); saveRit(); }
+    optNote = { key: ritKey(), text: same
+      ? `✓ Deze volgorde is al de snelste: ± ${fmtDur(nowCost)} rijden.`
+      : `✓ Snelste volgorde: ± ${fmtDur(cost)} rijden (was ${fmtDur(nowCost)}). Pas gerust aan met ↑ en ↓.` };
+    renderRit();
+  }, $('#ritOptMsg'));
 }
 
 function addStop(stop) {
@@ -933,6 +1052,7 @@ $('#ritStart').addEventListener('change', () => { localStorage.setItem(LS.rit + 
 $('#ritClear').addEventListener('click', () => { if (rit.length && confirm('Alle stops wissen?')) { rit = []; setEditRit(null); saveRit(); renderRit(); } });
 $('#ritStopEdit').addEventListener('click', () => { setEditRit(null); rit = []; saveRit(); renderRit(); });
 $('#ritSave').addEventListener('click', saveCurrentRit);
+$('#ritOpt').addEventListener('click', optimizeRit);
 $('#ritGo').addEventListener('click', startRit);
 
 // Eenmalig: zet losse telefoons/verjaardagen om naar personen (en nummers naar één formaat), en bewaar meteen.

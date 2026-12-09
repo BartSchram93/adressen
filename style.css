@@ -263,3 +263,11 @@ a.btn.wa { background: #25d366; border-color: #25d366; color: #06230f; }
   .person-row .pr-jaar { grid-column: 6 / 8; }
   .person-row .pr-naam, .person-row .pr-nr { grid-column: 1 / 7; }
 }
+
+/* Beste volgorde */
+.rit-opt { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .9rem; margin-top: .5rem; }
+.rit-opt[hidden] { display: none; }
+.rit-opt-fixed { display: inline-flex; align-items: center; gap: .35rem; font-size: .88rem; color: var(--muted); cursor: pointer; }
+.rit-opt-fixed input { width: auto; margin: 0; }
+.rit-opt-msg { margin: .4rem 0 0; }
+.rit-opt-msg:empty { display: none; }
