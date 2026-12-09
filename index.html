@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#1f4e5f">
 <title>Adressen</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📍</text></svg>">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 
@@ -109,6 +109,11 @@
 <!-- Ritplanner -->
 <dialog id="ritDlg">
   <h2>Rit plannen</h2>
+  <div id="ritSavedWrap" class="field" hidden>
+    <span class="field-label">Opgeslagen ritten</span>
+    <ul id="ritSaved" class="saved-list"></ul>
+    <hr>
+  </div>
   <label class="rit-label">Vertrek
     <select id="ritStart">
       <option value="">📍 Huidige locatie</option>
@@ -139,8 +144,9 @@
   </div>
   <p id="ritMsg" class="error" role="alert"></p>
   <div class="row">
-    <button type="button" id="ritClear" class="danger">Wis rit</button>
+    <button type="button" id="ritClear" class="danger">Wis</button>
     <span class="spacer"></span>
+    <button type="button" id="ritSave">Bewaar rit</button>
     <button type="button" data-close>Sluit</button>
     <a id="ritGo" class="btn primary" href="#">Start rit in Maps</a>
   </div>
@@ -148,6 +154,6 @@
 
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

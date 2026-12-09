@@ -12,7 +12,7 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 
 // token: GitHub-token, versleuteld mee bewaard in de lijst zelf
-const state = { file: null, key: null, entries: [], plaatsen: {}, token: '', tokenInvalid: false, editingId: null };
+const state = { file: null, key: null, entries: [], plaatsen: {}, ritten: [], token: '', tokenInvalid: false, editingId: null };
 
 /* ---------- base64 ---------- */
 function toB64(u8) {
@@ -49,6 +49,7 @@ async function encryptPayload(payload, key, saltB64, iter) {
 function applyPayload(p) {
   state.entries = p.entries;
   state.plaatsen = p.plaatsen || {};
+  state.ritten = p.ritten || [];
   state.token = p.token || localStorage.getItem(LS.legacyToken) || '';
 }
 async function rememberKey(key, salt) {
@@ -144,6 +145,7 @@ async function persist(mutate, message, opts = {}) {
       state.file = out;
       state.entries = payload.entries;
       state.plaatsen = payload.plaatsen || {};
+      state.ritten = payload.ritten || [];
       state.token = payload.token;
       state.tokenInvalid = false;
       localStorage.removeItem(LS.legacyToken);
@@ -608,13 +610,16 @@ try { rit = JSON.parse(localStorage.getItem(LS.rit) || '[]'); } catch { rit = []
 const saveRit = () => localStorage.setItem(LS.rit, JSON.stringify(rit));
 const PLACE_LABEL = { home: '🏠 Home', work: '💼 Work' };
 
+// Adres van een stop: bij een gekoppelde persoon het huidige adres (verhuisd = meteen juist).
+const stopAdres = (st) => (st.entryId && state.entries.find((e) => e.id === st.entryId)?.adres) || st.adres;
+
 // origin: adres, "lat,lng", of '' (= huidige locatie; de Maps-app op Android houdt dan enkel de eerste stop)
-function ritUrl(origin) {
-  const start = $('#ritStart').value;
+function ritUrlFor(stops, start, origin) {
   const from = origin ?? (start ? mapsQuery(state.plaatsen[start] || '') : '');
-  const segs = [from, ...rit.map((s) => mapsQuery(s.adres))];
+  const segs = [from, ...stops.map((st) => mapsQuery(stopAdres(st)))];
   return 'https://www.google.com/maps/dir/' + segs.map(encodeURIComponent).join('/');
 }
+const ritUrl = (origin) => ritUrlFor(rit, $('#ritStart').value, origin);
 
 function currentPosition() {
   return new Promise((resolve, reject) => {
@@ -626,21 +631,81 @@ function currentPosition() {
   });
 }
 
-async function startRit(e) {
-  e.preventDefault();
-  if (!rit.length) return;
+async function launchRit(stops, start, btn) {
+  if (!stops.length) return;
+  if (start && !state.plaatsen[start]) start = '';
   // Met een vast vertrekpunt of één stop volstaat de gewone link.
-  if ($('#ritStart').value || rit.length === 1) return void (location.href = ritUrl());
-  const btn = $('#ritGo');
+  if (start || stops.length === 1) return void (location.href = ritUrlFor(stops, start));
   const old = btn.textContent;
   btn.textContent = 'Locatie bepalen…';
   try {
-    location.href = ritUrl(await currentPosition());
+    location.href = ritUrlFor(stops, start, await currentPosition());
   } catch (err) {
     $('#ritMsg').textContent = `${err.message} Kies Home of Work als vertrek, of sta locatie toe.`;
   } finally {
     btn.textContent = old;
   }
+}
+
+function startRit(e) {
+  e.preventDefault();
+  launchRit(rit, $('#ritStart').value, $('#ritGo'));
+}
+
+/* opgeslagen ritten (gedeeld met de app via payload.ritten) */
+const START_LABEL = { '': '📍 Huidige locatie', home: '🏠 Home', work: '💼 Work' };
+
+function renderSaved() {
+  const box = $('#ritSaved');
+  const list = [...state.ritten].sort((a, b) => a.naam.localeCompare(b.naam, 'nl'));
+  $('#ritSavedWrap').hidden = !list.length;
+  box.replaceChildren(...list.map((r) => {
+    const go = el('button', { type: 'button', class: 'primary small-btn', onclick: () => launchRit(r.stops || [], r.start || '', go) }, 'Start');
+    return el('li', { class: 'saved-rit' },
+      el('div', { class: 'rit-main' },
+        el('strong', {}, r.naam),
+        el('small', {}, `${START_LABEL[r.start || ''] || ''} → ${(r.stops || []).map((st) => st.label).join(' → ')}`)),
+      el('div', { class: 'saved-ctl' },
+        go,
+        el('button', { type: 'button', class: 'small-btn', title: 'Laad om te bewerken', onclick: () => loadSaved(r) }, 'Laden'),
+        el('button', { type: 'button', class: 'small-btn ghost', title: 'Verwijder rit', 'aria-label': `Verwijder rit ${r.naam}`, onclick: () => deleteSaved(r) }, '×')));
+  }));
+}
+
+function loadSaved(r) {
+  rit = (r.stops || []).map((st) => ({ ...st, adres: stopAdres(st) }));
+  saveRit();
+  $('#ritStart').value = r.start && state.plaatsen[r.start] ? r.start : '';
+  localStorage.setItem(LS.rit + '.start', $('#ritStart').value);
+  state.loadedRit = r.naam;
+  renderRit();
+  toast(`Rit "${r.naam}" geladen`);
+}
+
+async function saveCurrentRit() {
+  if (!rit.length) { $('#ritMsg').textContent = 'Voeg eerst stops toe.'; return; }
+  const naam = (prompt('Naam voor deze rit:', state.loadedRit || '') || '').trim();
+  if (!naam) return;
+  const bestaat = state.ritten.some((r) => r.naam.toLowerCase() === naam.toLowerCase());
+  if (bestaat && !confirm(`Er bestaat al een rit "${naam}". Overschrijven?`)) return;
+  const nieuw = { naam, start: $('#ritStart').value, stops: rit.map(({ label, adres, entryId }) => (entryId ? { label, adres, entryId } : { label, adres })), gewijzigd: new Date().toISOString() };
+  const ok = await busy($('#ritSave'), () => persist((list, p) => {
+    const ritten = [...(p.ritten || [])];
+    const i = ritten.findIndex((r) => r.naam.toLowerCase() === naam.toLowerCase());
+    if (i >= 0) ritten[i] = { ...ritten[i], ...nieuw }; else ritten.push({ id: crypto.randomUUID(), ...nieuw });
+    p.ritten = ritten;
+    return list;
+  }, 'Bewaar rit'), $('#ritMsg'));
+  if (ok) { state.loadedRit = naam; renderSaved(); toast(`Rit "${naam}" bewaard ✓`); }
+}
+
+async function deleteSaved(r) {
+  if (!confirm(`Rit "${r.naam}" verwijderen?`)) return;
+  const ok = await busy($('#ritSave'), () => persist((list, p) => {
+    p.ritten = (p.ritten || []).filter((x) => x.id !== r.id);
+    return list;
+  }, 'Verwijder rit'), $('#ritMsg'));
+  if (ok) { renderSaved(); toast('Rit verwijderd'); }
 }
 
 function renderRit() {
@@ -666,6 +731,8 @@ function renderRit() {
   }
   if ($('#ritStart').value && !state.plaatsen[$('#ritStart').value]) $('#ritStart').value = '';
   $('#ritMsg').textContent = rit.length >= MAX_STOPS ? `Maximaal ${MAX_STOPS} stops in één rit.` : '';
+  $('#ritSave').disabled = !rit.length;
+  renderSaved();
 }
 
 function addStop(stop) {
@@ -679,7 +746,7 @@ function renderRitResults() {
   if (!q.trim()) return box.replaceChildren();
   box.replaceChildren(...search(state.entries, q).slice(0, 5).map(({ e }) =>
     el('button', { type: 'button', class: 'rit-result', onclick: () => {
-      addStop({ label: e.naam, adres: e.adres });
+      addStop({ label: e.naam, adres: e.adres, entryId: e.id });
       $('#ritSearch').value = ''; box.replaceChildren(); $('#ritSearch').focus();
     } }, el('strong', {}, '＋ ' + e.naam), el('small', {}, e.adres))));
 }
@@ -707,7 +774,8 @@ $('#ritSearch').addEventListener('keydown', (e) => {
 $('#ritAddFree').addEventListener('click', addFreeStop);
 for (const k of ['home', 'work']) $(`#ritAdd_${k}`).addEventListener('click', () => addStop({ label: PLACE_LABEL[k], adres: state.plaatsen[k] }));
 $('#ritStart').addEventListener('change', () => { localStorage.setItem(LS.rit + '.start', $('#ritStart').value); renderRit(); });
-$('#ritClear').addEventListener('click', () => { if (rit.length && confirm('Alle stops wissen?')) { rit = []; saveRit(); renderRit(); } });
+$('#ritClear').addEventListener('click', () => { if (rit.length && confirm('Alle stops wissen?')) { rit = []; state.loadedRit = ''; saveRit(); renderRit(); } });
+$('#ritSave').addEventListener('click', saveCurrentRit);
 $('#ritGo').addEventListener('click', startRit);
 
 // Zet nummers die nog niet in het vaste formaat staan eenmalig om en bewaart dat meteen.
