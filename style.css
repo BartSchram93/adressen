@@ -300,3 +300,6 @@ a.btn.wa { background: #25d366; border-color: #25d366; color: #06230f; }
 .contact-warn { margin: -.6rem 0 1rem; }
 .contact-warn:empty { display: none; }
 .item .item-addr { font-size: .9rem; }
+/* Belknoppen helemaal rechts, in één lijn met ✎ */
+.item .people { margin-right: calc(-40px - .5rem); }
+.call-btn { width: 40px; height: 40px; }
