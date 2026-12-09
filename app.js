@@ -258,7 +258,7 @@ function render() {
       main.append(el('div', { class: 'item-phones' }, ...phones.map((t) => el('button', {
         type: 'button', class: 'phone', title: `${t.naam || t.nummer} bellen`,
         onclick: () => callNumber(t),
-      }, el('span', { class: 'phone-name' }, t.naam || 'Gsm'), el('span', { class: 'phone-nr' }, '📞 ' + t.nummer)))));
+      }, el('span', { class: 'phone-name' }, t.naam || 'Gsm'), el('span', { class: 'phone-nr' }, '📞 ' + normPhone(t.nummer))))));
     }
     if (e.notitie) main.append(el('p', { class: 'item-note' }, e.notitie));
     return el('li', { class: 'item' }, main,
@@ -270,9 +270,18 @@ function render() {
   renderPlaces();
 }
 
+// Eén formaat voor alle nummers: geen spaties, 0032… → +32…, Belgisch 0… → +32…
+function normPhone(n) {
+  let s = String(n || '').trim().replace(/(?!^\+)[^\d]/g, '');
+  if (s.startsWith('00')) s = '+' + s.slice(2);
+  else if (s.startsWith('0')) s = '+32' + s.slice(1);
+  if (s.startsWith('+320')) s = '+32' + s.slice(4); // +32 (0)499… → +32499…
+  return s;
+}
+
 function callNumber(t) {
-  if (!confirm(`${t.naam || t.nummer} bellen?`)) return;
-  location.href = 'tel:' + t.nummer.replace(/[^\d+]/g, '');
+  if (!confirm(`${t.naam || normPhone(t.nummer)} bellen?`)) return;
+  location.href = 'tel:' + normPhone(t.nummer);
 }
 
 function renderPlaces() {
@@ -430,11 +439,12 @@ function openEdit(entry) {
 function addPhoneRow(t = {}) {
   const row = el('div', { class: 'phone-row' },
     el('input', { class: 'ph-naam', placeholder: 'Naam', 'aria-label': 'Naam bij gsm-nummer' }),
-    el('input', { class: 'ph-nr', type: 'tel', inputmode: 'tel', placeholder: '+32 470 12 34 56', 'aria-label': 'Gsm-nummer' }),
+    el('input', { class: 'ph-nr', type: 'tel', inputmode: 'tel', placeholder: '+32470123456', 'aria-label': 'Gsm-nummer' }),
     el('button', { type: 'button', class: 'ph-del', title: 'Verwijder nummer', 'aria-label': 'Verwijder nummer',
       onclick: () => row.remove() }, '×'));
   row.querySelector('.ph-naam').value = t.naam || '';
-  row.querySelector('.ph-nr').value = t.nummer || '';
+  row.querySelector('.ph-nr').value = t.nummer ? normPhone(t.nummer) : '';
+  row.querySelector('.ph-nr').addEventListener('blur', (e) => { if (e.target.value.trim()) e.target.value = normPhone(e.target.value); });
   $('#phones').append(row);
   return row;
 }
@@ -452,7 +462,7 @@ $('#editForm').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const f = ev.target;
   const telefoons = [...$('#phones').querySelectorAll('.phone-row')]
-    .map((r) => ({ naam: r.querySelector('.ph-naam').value.trim(), nummer: r.querySelector('.ph-nr').value.trim() }))
+    .map((r) => ({ naam: r.querySelector('.ph-naam').value.trim(), nummer: normPhone(r.querySelector('.ph-nr').value) }))
     .filter((t) => t.nummer);
   const item = { naam: f.naam.value.trim(), adres: f.adres.value.trim().replace(/\s*\n\s*/g, ', '), notitie: f.notitie.value.trim(), telefoons };
   if (!item.naam || !item.adres) return;
