@@ -599,6 +599,7 @@ $('#lockBtn').addEventListener('click', () => {
   if (!confirm('Dit toestel vergrendelen? Je moet daarna opnieuw het wachtwoord ingeven.')) return;
   Object.values(LS).forEach((k) => localStorage.removeItem(k));
   localStorage.removeItem(LS.rit + '.start');
+  localStorage.removeItem(LS.rit + '.edit');
   location.reload();
 });
 
@@ -669,37 +670,55 @@ function renderSaved() {
         el('small', {}, `${START_LABEL[r.start || ''] || ''} → ${(r.stops || []).map((st) => st.label).join(' → ')}`)),
       el('div', { class: 'saved-ctl' },
         go,
-        el('button', { type: 'button', class: 'small-btn', title: 'Laad om te bewerken', onclick: () => loadSaved(r) }, 'Laden'),
+        el('button', { type: 'button', class: 'small-btn', title: 'Pas deze rit aan en bewaar opnieuw', onclick: () => editSaved(r) }, 'Bewerk'),
         el('button', { type: 'button', class: 'small-btn ghost', title: 'Verwijder rit', 'aria-label': `Verwijder rit ${r.naam}`, onclick: (ev) => deleteSaved(r, ev.currentTarget) }, '×')));
   }));
 }
 
-function loadSaved(r) {
+// De rit die in de planner bewerkt wordt ({id, naam}); "Bewaar rit" overschrijft die dan zonder naamvraag.
+const EDIT_KEY = LS.rit + '.edit';
+function getEditRit() {
+  try {
+    const e = JSON.parse(localStorage.getItem(EDIT_KEY) || 'null');
+    return e && state.ritten.some((r) => r.id === e.id) ? e : null;
+  } catch { return null; }
+}
+function setEditRit(e) {
+  e ? localStorage.setItem(EDIT_KEY, JSON.stringify(e)) : localStorage.removeItem(EDIT_KEY);
+}
+
+function editSaved(r) {
   rit = (r.stops || []).map((st) => ({ ...st, adres: stopAdres(st) }));
   saveRit();
   $('#ritStart').value = r.start && state.plaatsen[r.start] ? r.start : '';
   localStorage.setItem(LS.rit + '.start', $('#ritStart').value);
-  state.loadedRit = r.naam;
+  setEditRit({ id: r.id, naam: r.naam });
   renderRit();
-  toast(`Rit "${r.naam}" geladen`);
+  $('#ritDlg').scrollTop = 0;
 }
 
 async function saveCurrentRit() {
   if ($('#ritSave').dataset.busy) return;
   if (!rit.length) { $('#ritMsg').textContent = 'Voeg eerst stops toe.'; return; }
-  const naam = (prompt('Naam voor deze rit:', state.loadedRit || '') || '').trim();
-  if (!naam) return;
-  const bestaat = state.ritten.some((r) => r.naam.toLowerCase() === naam.toLowerCase());
-  if (bestaat && !confirm(`Er bestaat al een rit "${naam}". Overschrijven?`)) return;
+  const editing = getEditRit();
+  let naam = editing?.naam;
+  if (!editing) {
+    naam = (prompt('Naam voor deze rit:') || '').trim();
+    if (!naam) return;
+    const bestaat = state.ritten.some((r) => r.naam.toLowerCase() === naam.toLowerCase());
+    if (bestaat && !confirm(`Er bestaat al een rit "${naam}". Overschrijven?`)) return;
+  }
   const nieuw = { naam, start: $('#ritStart').value, stops: rit.map(({ label, adres, entryId }) => (entryId ? { label, adres, entryId } : { label, adres })), gewijzigd: new Date().toISOString() };
+  let savedId = editing?.id;
   const ok = await busy($('#ritSave'), () => persist((list, p) => {
     const ritten = [...(p.ritten || [])];
-    const i = ritten.findIndex((r) => r.naam.toLowerCase() === naam.toLowerCase());
-    if (i >= 0) ritten[i] = { ...ritten[i], ...nieuw }; else ritten.push({ id: crypto.randomUUID(), ...nieuw });
+    let i = editing ? ritten.findIndex((r) => r.id === editing.id) : -1;
+    if (i < 0) i = ritten.findIndex((r) => r.naam.toLowerCase() === naam.toLowerCase());
+    if (i >= 0) { ritten[i] = { ...ritten[i], ...nieuw }; savedId = ritten[i].id; } else { savedId = crypto.randomUUID(); ritten.push({ id: savedId, ...nieuw }); }
     p.ritten = ritten;
     return list;
   }, 'Bewaar rit'), $('#ritMsg'));
-  if (ok) { state.loadedRit = naam; renderSaved(); toast(`Rit "${naam}" bewaard ✓`); }
+  if (ok) { setEditRit({ id: savedId, naam }); renderRit(); toast(`Rit "${naam}" bewaard ✓`); }
 }
 
 async function deleteSaved(r, btn) {
@@ -708,7 +727,7 @@ async function deleteSaved(r, btn) {
     p.ritten = (p.ritten || []).filter((x) => x.id !== r.id);
     return list;
   }, 'Verwijder rit'), $('#ritMsg'));
-  if (ok) { renderSaved(); toast('Rit verwijderd'); }
+  if (ok) { if (getEditRit() === null) setEditRit(null); renderRit(); toast('Rit verwijderd'); }
 }
 
 function renderRit() {
@@ -735,6 +754,10 @@ function renderRit() {
   if ($('#ritStart').value && !state.plaatsen[$('#ritStart').value]) $('#ritStart').value = '';
   $('#ritMsg').textContent = rit.length >= MAX_STOPS ? `Maximaal ${MAX_STOPS} stops in één rit.` : '';
   if (!$('#ritSave').dataset.busy) $('#ritSave').disabled = !rit.length;
+  const editing = getEditRit();
+  if (!editing) setEditRit(null);
+  $('#ritEditing').hidden = !editing;
+  $('#ritEditName').textContent = editing ? editing.naam : '';
   renderSaved();
 }
 
@@ -777,7 +800,8 @@ $('#ritSearch').addEventListener('keydown', (e) => {
 $('#ritAddFree').addEventListener('click', addFreeStop);
 for (const k of ['home', 'work']) $(`#ritAdd_${k}`).addEventListener('click', () => addStop({ label: PLACE_LABEL[k], adres: state.plaatsen[k] }));
 $('#ritStart').addEventListener('change', () => { localStorage.setItem(LS.rit + '.start', $('#ritStart').value); renderRit(); });
-$('#ritClear').addEventListener('click', () => { if (rit.length && confirm('Alle stops wissen?')) { rit = []; state.loadedRit = ''; saveRit(); renderRit(); } });
+$('#ritClear').addEventListener('click', () => { if (rit.length && confirm('Alle stops wissen?')) { rit = []; setEditRit(null); saveRit(); renderRit(); } });
+$('#ritStopEdit').addEventListener('click', () => { setEditRit(null); rit = []; saveRit(); renderRit(); });
 $('#ritSave').addEventListener('click', saveCurrentRit);
 $('#ritGo').addEventListener('click', startRit);
 

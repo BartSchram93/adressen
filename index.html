@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#1f4e5f">
 <title>Adressen</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📍</text></svg>">
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
 
@@ -113,6 +113,10 @@
     <ul id="ritSaved" class="saved-list"></ul>
     <hr>
   </div>
+  <p id="ritEditing" class="rit-editing" hidden>
+    <span>✎ Bewerken: <strong id="ritEditName"></strong></span>
+    <button type="button" id="ritStopEdit" class="small-btn">Nieuwe rit</button>
+  </p>
   <label class="rit-label">Vertrek
     <select id="ritStart">
       <option value="">📍 Huidige locatie</option>
@@ -153,6 +157,6 @@
 
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="app.js?v=14"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>

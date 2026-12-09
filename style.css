@@ -193,3 +193,9 @@ input.invalid { border-color: var(--danger); }
 .small-btn { padding: .35rem .65rem; font-size: .88rem; border-radius: 8px; }
 .small-btn.ghost { border-color: transparent; background: transparent; color: var(--muted); }
 #ritDlg .row { flex-wrap: wrap; }
+.rit-editing {
+  display: flex; gap: .5rem; align-items: center; justify-content: space-between;
+  margin: 0 0 .75rem; padding: .5rem .5rem .5rem .75rem; border-radius: 10px; font-size: .92rem;
+  background: color-mix(in srgb, var(--accent) 14%, var(--card));
+}
+.rit-editing[hidden] { display: none; }
