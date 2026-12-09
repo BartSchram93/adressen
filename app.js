@@ -1053,6 +1053,9 @@ $('#ritClear').addEventListener('click', () => { if (rit.length && confirm('Alle
 $('#ritStopEdit').addEventListener('click', () => { setEditRit(null); rit = []; saveRit(); renderRit(); });
 $('#ritSave').addEventListener('click', saveCurrentRit);
 $('#ritOpt').addEventListener('click', optimizeRit);
+// Laatste stop vast: standaard aan, de keuze wordt onthouden.
+$('#ritOptFixed').checked = localStorage.getItem(LS.rit + '.fixedLast') !== '0';
+$('#ritOptFixed').addEventListener('change', () => localStorage.setItem(LS.rit + '.fixedLast', $('#ritOptFixed').checked ? '1' : '0'));
 $('#ritGo').addEventListener('click', startRit);
 
 // Eenmalig: zet losse telefoons/verjaardagen om naar personen (en nummers naar één formaat), en bewaar meteen.
