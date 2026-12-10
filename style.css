@@ -310,10 +310,9 @@ a.btn.wa { background: #25d366; border-color: #25d366; color: #06230f; }
 .brand .logo { width: 84px; height: 84px; margin-bottom: .4rem; }
 .wordmark { margin: 0; font-size: 2rem; font-weight: 750; letter-spacing: -.02em; }
 .tagline { margin: 0; color: var(--muted); }
-.orbit { animation: orbit 48s linear infinite; }
-.orbit.busy { animation-duration: 1.6s; }
-@keyframes orbit { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .orbit, .orbit.busy { animation: none; } }
+.spinner.busy { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner.busy { animation: none; } }
 .logo-btn { width: 40px; height: 40px; padding: 4px; border: 0; background: transparent; flex: none; border-radius: 50%; }
 .logo-btn:hover .logo { transform: rotate(45deg); }
 .logo-btn .logo { transition: transform .4s ease; }
