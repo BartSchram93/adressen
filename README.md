@@ -1,4 +1,6 @@
-# Adressen
+# Circle
+
+Je mensen op één plek: adressen, gsm-nummers, verjaardagen en ritten. (Vroeger "Adressen".)
 
 Kleine persoonlijke adressenlijst als statische site (GitHub Pages).
 

@@ -303,3 +303,17 @@ a.btn.wa { background: #25d366; border-color: #25d366; color: #06230f; }
 /* Belknoppen helemaal rechts, in één lijn met ✎ */
 .item .people { margin-right: calc(-40px - .5rem); }
 .call-btn { width: 40px; height: 40px; }
+
+/* Circle: logo en woordmerk */
+.logo { width: 100%; height: 100%; display: block; color: var(--accent); }
+.brand { display: grid; justify-items: center; text-align: center; gap: .15rem; margin-bottom: .4rem; }
+.brand .logo { width: 84px; height: 84px; margin-bottom: .4rem; }
+.wordmark { margin: 0; font-size: 2rem; font-weight: 750; letter-spacing: -.02em; }
+.tagline { margin: 0; color: var(--muted); }
+.orbit { animation: orbit 48s linear infinite; }
+.orbit.busy { animation-duration: 1.6s; }
+@keyframes orbit { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .orbit, .orbit.busy { animation: none; } }
+.logo-btn { width: 40px; height: 40px; padding: 4px; border: 0; background: transparent; flex: none; border-radius: 50%; }
+.logo-btn:hover .logo { transform: rotate(45deg); }
+.logo-btn .logo { transition: transform .4s ease; }

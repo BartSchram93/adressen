@@ -1,0 +1,11 @@
+{
+  "name": "Circle",
+  "short_name": "Circle",
+  "description": "Je mensen: adressen, gsm, verjaardagen en ritten.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#15191b",
+  "theme_color": "#1f4e5f",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

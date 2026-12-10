@@ -5,17 +5,34 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#1f4e5f">
-<title>Adressen</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📍</text></svg>">
-<link rel="stylesheet" href="style.css?v=26">
+<title>Circle</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="application-name" content="Circle">
+<meta name="apple-mobile-web-app-title" content="Circle">
+<link rel="stylesheet" href="style.css?v=27">
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="logo" viewBox="0 0 100 100">
+    <circle cx="50" cy="50" r="27" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-width="3"/>
+    <g fill="currentColor">
+      <circle cx="69.1" cy="30.9" r="6"/><circle cx="77" cy="50" r="6"/><circle cx="69.1" cy="69.1" r="6"/>
+      <circle cx="50" cy="77" r="6"/><circle cx="30.9" cy="69.1" r="6"/><circle cx="23" cy="50" r="6"/><circle cx="30.9" cy="30.9" r="6"/>
+    </g>
+    <circle cx="50" cy="23" r="7.5" fill="#f2b450"/>
+  </symbol>
+</svg>
 
 <!-- Ontgrendelen -->
 <main id="lock" class="lock" hidden>
   <form id="unlockForm" class="card lock-card">
-    <h1>📍 Adressen</h1>
-    <p class="muted">De lijst is versleuteld. Geef het wachtwoord.</p>
+    <div class="brand">
+      <svg class="logo orbit" aria-hidden="true"><use href="#logo"/></svg>
+      <h1 class="wordmark">Circle</h1>
+      <p class="tagline">Je mensen, dichtbij.</p>
+    </div>
+    <p class="muted">Versleuteld. Geef het wachtwoord.</p>
     <input id="pw" type="password" autocomplete="current-password" placeholder="Wachtwoord" required>
     <label class="check"><input id="remember" type="checkbox" checked> Onthoud op dit toestel</label>
     <button class="primary" type="submit">Ontgrendel</button>
@@ -26,6 +43,7 @@
 <!-- Lijst -->
 <div id="app" hidden>
   <header class="top">
+    <button type="button" id="logoBtn" class="logo-btn" title="Circle: naar boven" aria-label="Circle: naar boven"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg></button>
     <div class="search-wrap">
       <svg class="search-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2a8 8 0 0 1 6.32 12.9l5.39 5.4-1.41 1.4-5.4-5.39A8 8 0 1 1 10 2zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/></svg>
       <input id="q" type="search" placeholder="Zoeken…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Zoeken">
@@ -178,6 +196,6 @@
 
 <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="app.js?v=25"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>

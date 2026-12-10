@@ -1,5 +1,5 @@
 'use strict';
-// Adressenlijst — statische site. De lijst staat versleuteld in data.enc.json
+// Circle — statische site. De lijst staat versleuteld in data.enc.json
 // (PBKDF2-SHA256 + AES-GCM-256) en wordt in de browser ontsleuteld.
 // Wijzigingen worden via de GitHub API teruggeschreven naar de repo.
 
@@ -68,7 +68,9 @@ async function loadRememberedKey(salt) {
 
 /* ---------- GitHub ---------- */
 function repoName() {
-  const saved = localStorage.getItem(LS.repo);
+  let saved = localStorage.getItem(LS.repo);
+  // De repo heette vroeger "adressen" en is hernoemd naar "circle".
+  if (saved && /\/adressen$/i.test(saved)) { saved = saved.replace(/\/adressen$/i, '/circle'); localStorage.setItem(LS.repo, saved); }
   if (saved) return saved;
   const m = location.hostname.match(/^([^.]+)\.github\.io$/i);
   const first = location.pathname.split('/').filter(Boolean)[0];
@@ -1132,11 +1134,15 @@ function showApp() {
   refreshFromApi().then(migrateData);
 }
 
+// Logo: tik = zoekveld leegmaken en naar boven.
+$('#logoBtn').addEventListener('click', () => { $('#q').value = ''; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+
 $('#unlockForm').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const btn = ev.submitter || ev.target.querySelector('button');
   $('#lockMsg').textContent = '';
   btn.disabled = true; btn.textContent = 'Bezig…';
+  $('.lock .logo').classList.add('busy');
   try {
     const key = await deriveKey($('#pw').value, state.file.salt, state.file.iter);
     applyPayload(await decryptPayload(state.file, key));
@@ -1148,6 +1154,7 @@ $('#unlockForm').addEventListener('submit', async (ev) => {
     $('#pw').select();
   } finally {
     btn.disabled = false; btn.textContent = 'Ontgrendel';
+    $('.lock .logo').classList.remove('busy');
   }
 });
 
